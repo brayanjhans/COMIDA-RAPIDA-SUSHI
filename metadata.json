@@ -1,0 +1,6 @@
+{
+  "name": "Poke Pal — Build Your Bowl",
+  "description": "Playful top-down interactive poke bowl builder on a brushed-steel counter. Scoop rice and fresh toppings, drizzle sauces, add a side, garnish, and check out.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
