@@ -1,0 +1,397 @@
+/* Piezas propias del Bufé criollo. Todo lo demás (mostrador, franja, caja, barra,
+   ticket, checkout y guante) viene tal cual de escena.css. */
+
+/* Pestañas de categorías (bandejas y estante) */
+.cat-tabs {
+  position: absolute;
+  top: calc(11.35 * var(--u));
+  display: flex;
+  gap: calc(0.2 * var(--u));
+  padding: calc(0.22 * var(--u));
+  background: var(--cream);
+  border: calc(0.12 * var(--u)) solid rgba(13, 106, 110, 0.22);
+  border-radius: 999px;
+  box-shadow: 0 calc(0.3 * var(--u)) calc(0.8 * var(--u)) rgba(10, 35, 38, 0.24);
+  z-index: 30;
+  white-space: nowrap;
+}
+#pan-tabs { left: calc(2.4 * var(--u)); }
+#shelf-tabs { left: calc(75.2 * var(--u)); }
+.cat-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: calc(0.72 * var(--u));
+  font-weight: 600;
+  padding: calc(0.26 * var(--u)) calc(0.62 * var(--u));
+  border-radius: 999px;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.cat-tab:hover { background: var(--teal-l); }
+.cat-tab[aria-selected="true"] {
+  background: var(--teal);
+  color: var(--cream);
+}
+
+/* Imágenes individuales (las del bufé son un archivo por producto) */
+.spr-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.pan-spr-wrap .spr-img,
+.shelf-spr-wrap .spr-img {
+  padding: 0 0 calc(0.55 * var(--u));
+}
+/* Las bandejas de acero llenan el hueco como en el poke */
+.pan-spr-wrap .spr-img { transform: scale(1.1); transform-origin: 50% 45%; }
+
+/* Precio como etiqueta pegada a la bandeja */
+.price-chip {
+  position: absolute;
+  right: calc(-0.25 * var(--u));
+  top: calc(0.05 * var(--u));
+  background: var(--cream);
+  color: var(--coral-d);
+  border: calc(0.1 * var(--u)) solid rgba(242, 118, 106, 0.45);
+  border-radius: 999px;
+  padding: calc(0.12 * var(--u)) calc(0.4 * var(--u));
+  font-family: 'Courier Prime', monospace;
+  font-weight: 700;
+  font-size: calc(0.68 * var(--u));
+  line-height: 1.1;
+  transform: rotate(7deg);
+  box-shadow: 0 calc(0.18 * var(--u)) calc(0.4 * var(--u)) rgba(0, 0, 0, 0.22);
+  z-index: 2;
+  white-space: nowrap;
+}
+.price-chip.free { color: var(--teal); border-color: rgba(13, 106, 110, 0.4); }
+.count-chip {
+  position: absolute;
+  left: calc(-0.15 * var(--u));
+  top: calc(0.05 * var(--u));
+  min-width: calc(1.35 * var(--u));
+  height: calc(1.35 * var(--u));
+  padding: 0 calc(0.3 * var(--u));
+  border-radius: 999px;
+  background: var(--coral);
+  color: #fff;
+  border: calc(0.1 * var(--u)) solid #fff;
+  font-size: calc(0.7 * var(--u));
+  font-weight: 700;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  box-shadow: 0 calc(0.18 * var(--u)) calc(0.4 * var(--u)) rgba(0, 0, 0, 0.25);
+}
+.used > .count-chip { display: inline-flex; }
+
+/* Al cambiar de pestaña las bandejas entran con un pequeño rebote */
+.cat-in {
+  animation: catIn 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) var(--pd, 0ms) backwards;
+}
+@keyframes catIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.86); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Estante derecho (entradas, refrescos, gaseosas y postres) */
+.shelf-item {
+  position: absolute;
+  width: calc(10.4 * var(--u));
+  height: calc(9.4 * var(--u));
+  background: transparent;
+  border: 0;
+  padding: 0;
+  z-index: 20;
+  display: block;
+}
+body.open.ready .shelf-item:hover {
+  transform: translateY(-5px) scale(1.03);
+  z-index: 26;
+}
+.shelf-spr-wrap {
+  position: relative;
+  width: calc(10.4 * var(--u));
+  height: calc(8.05 * var(--u));
+}
+.shelf-item.used .pan-tag { background: var(--coral); }
+
+/* Botellas de cremas: imagen individual en el mismo hueco que las del poke */
+.bottle-spr-wrap .spr-img { padding-bottom: calc(0.4 * var(--u)); }
+/* Etiqueta impresa en la botella (como SHOYU / SPICY MAYO del poke) */
+.bottle-label {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: 92%;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  text-align: center;
+  font-family: 'Lilita One', cursive;
+  font-size: calc(0.82 * var(--u));
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+  color: var(--cream);
+  -webkit-text-stroke: calc(0.05 * var(--u)) rgba(10, 60, 62, 0.55);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  text-transform: uppercase;
+}
+.bottle-label small {
+  display: block;
+  font-family: 'Caveat Brush', cursive;
+  font-size: calc(0.62 * var(--u));
+  text-transform: none;
+  color: var(--coral-l);
+  letter-spacing: 0;
+  margin-top: calc(0.1 * var(--u));
+}
+#held-inner .bottle-label { font-size: calc(0.82 * var(--u)); }
+
+/* Selector de plato */
+#plate-picker {
+  position: absolute;
+  left: calc(54.4 * var(--u));
+  top: calc(4 * var(--u));
+  width: calc(19 * var(--u));
+  z-index: 22;
+}
+.pp-title {
+  font-family: 'Caveat Brush', cursive;
+  font-size: calc(1.55 * var(--u));
+  color: var(--coral);
+  -webkit-text-stroke: calc(0.06 * var(--u)) rgba(255, 255, 255, 0.9);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 calc(0.14 * var(--u)) calc(0.18 * var(--u)) rgba(10, 35, 38, 0.24));
+  transform: rotate(-3deg);
+  margin: 0 0 calc(0.35 * var(--u)) calc(0.4 * var(--u));
+  pointer-events: none;
+}
+.pp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(0.38 * var(--u));
+}
+.plate-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(0.12 * var(--u));
+  padding: calc(0.3 * var(--u)) calc(0.2 * var(--u)) calc(0.28 * var(--u));
+  background: rgba(255, 248, 240, 0.86);
+  border: calc(0.12 * var(--u)) solid rgba(13, 106, 110, 0.22);
+  border-radius: calc(0.8 * var(--u));
+  color: var(--ink);
+  font-size: calc(0.64 * var(--u));
+  font-weight: 600;
+  line-height: 1.1;
+  box-shadow: 0 calc(0.25 * var(--u)) calc(0.6 * var(--u)) rgba(10, 35, 38, 0.2);
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+.plate-opt img {
+  width: calc(4.4 * var(--u));
+  height: calc(4.4 * var(--u));
+  object-fit: contain;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28));
+  pointer-events: none;
+}
+.plate-opt:hover { background: var(--teal-l); transform: translateY(-2px); }
+.plate-opt[aria-checked="true"] {
+  background: var(--teal);
+  border-color: var(--teal-d);
+  color: var(--cream);
+}
+.plate-opt .po-sub { font-size: calc(0.56 * var(--u)); font-weight: 500; opacity: 0.8; }
+
+/* Plato dentro del compartimento izquierdo de la caja */
+#plate-slot {
+  position: absolute;
+  z-index: 18;
+  transform-origin: center center;
+}
+#plate-slot.glow .plate-img {
+  filter: drop-shadow(0 0 calc(1.2 * var(--u)) rgba(242, 118, 106, 0.92)) drop-shadow(0 0 calc(0.4 * var(--u)) rgba(255, 226, 220, 0.95));
+}
+#plate-slot.squash { animation: bowlSquash 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+#plate-empty {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  border: calc(0.22 * var(--u)) dashed rgba(255, 248, 240, 0.85);
+  background: rgba(13, 106, 110, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(0.3 * var(--u));
+  text-align: center;
+  font-family: 'Caveat Brush', cursive;
+  font-size: calc(1.5 * var(--u));
+  line-height: 1.05;
+  color: var(--cream);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+#plate-slot.has-plate #plate-empty { opacity: 0; }
+.pe-arrow {
+  font-family: 'Fredoka', sans-serif;
+  font-size: calc(2 * var(--u));
+  animation: peBob 1.2s ease-in-out infinite;
+}
+@keyframes peBob {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(calc(0.3 * var(--u)), calc(-0.3 * var(--u))); }
+}
+#plate-img-wrap,
+#zones-layer,
+#portions-layer,
+#cremas-layer {
+  position: absolute;
+  inset: 0;
+}
+#plate-img-wrap .plate-img {
+  filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.35));
+  transition: filter 0.2s ease;
+}
+#plate-img-wrap .plate-img.drop-in { animation: plateIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes plateIn {
+  0% { opacity: 0; transform: translateY(-18%) scale(1.12) rotate(-6deg); }
+  65% { opacity: 1; transform: translateY(2%) scale(0.97, 1.03); }
+  100% { transform: none; }
+}
+#zones-layer { z-index: 19; pointer-events: none; }
+#portions-layer { z-index: 20; }
+#cremas-layer { z-index: 23; }
+
+/* Divisiones del plato: se marcan mientras llevas una porción */
+.zone-hint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: calc(0.16 * var(--u)) dashed transparent;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+#plate-slot.holding .zone-hint.free {
+  border-color: rgba(13, 106, 110, 0.55);
+  background: rgba(213, 239, 236, 0.3);
+}
+#plate-slot.holding .zone-hint.target {
+  border-color: var(--coral);
+  background: rgba(255, 226, 220, 0.5);
+  box-shadow: 0 0 calc(1 * var(--u)) rgba(242, 118, 106, 0.6);
+}
+
+/* Porción servida en una división */
+/* La comida llena la división: se recorta con la forma del hueco y bordes suaves */
+.portion-btn { border-radius: 50%; }
+.portion-btn .spr-img {
+  object-fit: cover;
+  filter: saturate(1.05);
+  -webkit-mask-image: radial-gradient(ellipse closest-side, #000 84%, transparent 100%);
+  mask-image: radial-gradient(ellipse closest-side, #000 84%, transparent 100%);
+}
+.portion-btn::after {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  box-shadow: inset 0 calc(0.25 * var(--u)) calc(0.5 * var(--u)) rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+/* Crema servida (gotita sobre el plato) */
+.crema-dot {
+  position: absolute;
+  width: calc(2.6 * var(--u));
+  height: calc(1.9 * var(--u));
+  border: 0;
+  padding: 0;
+  border-radius: 50% 50% 46% 54%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.6), var(--c) 42%, var(--c) 100%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.32), inset 0 -2px 3px rgba(0, 0, 0, 0.15);
+  transform: translate(-50%, -50%);
+  animation: dotDrop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.crema-dot:hover { filter: brightness(1.08); }
+@keyframes dotDrop {
+  0% { transform: translate(-50%, -50%) translateY(-120%) scale(0.4); opacity: 0; }
+  70% { transform: translate(-50%, -50%) scale(1.12, 0.88); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Extras dentro del compartimento derecho */
+/* Los extras se paran sobre el fondo del compartimento, todos a la misma altura */
+#extras-grid {
+  position: absolute;
+  inset: 8% 5% 10%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: calc(0.25 * var(--u)) calc(0.2 * var(--u));
+  align-items: end;
+  justify-items: center;
+  pointer-events: none;
+}
+#extras-grid[data-n="1"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); inset: 14% 18% 12%; }
+#extras-grid[data-n="2"] { grid-template-rows: minmax(0, 1fr); inset: 22% 4% 12%; }
+.extra-btn { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.extra-btn .spr-img { object-position: 50% 100%; transform-origin: 50% 100%; }
+#extras-grid[data-n="3"] .spr-img,
+#extras-grid[data-n="4"] .spr-img { transform: scale(1.28); }
+#extras-grid[data-n="2"] .spr-img { transform: scale(1.1); }
+.bufe .bottle-tag { padding: calc(0.2 * var(--u)) calc(0.45 * var(--u)); font-size: calc(0.66 * var(--u)); }
+#extras-grid:empty { display: none; }
+.extra-btn {
+  position: relative;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  pointer-events: auto;
+  transition: transform 0.18s ease, filter 0.18s ease;
+  animation: sideBounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.extra-btn:hover {
+  transform: scale(1.05);
+  filter: brightness(1.05) drop-shadow(0 0 calc(0.45 * var(--u)) rgba(255, 248, 240, 0.9));
+}
+.extra-btn .spr-img { filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.35)); }
+.extra-btn .count-chip { display: inline-flex; left: auto; right: 0; }
+.extra-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Caveat Brush', cursive;
+  font-size: calc(1.4 * var(--u));
+  color: var(--cream);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* Perejil al servir */
+.g-parsley {
+  width: calc(0.42 * var(--u));
+  height: calc(0.3 * var(--u));
+  border-radius: 60% 40% 60% 40%;
+  background: #3f8f32;
+  border: calc(0.06 * var(--u)) solid #7cc45e;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* Fila de producto del cajón: miniatura */
+.np-thumb {
+  width: calc(1.9 * var(--u));
+  height: calc(1.9 * var(--u));
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.np-empty {
+  font-size: calc(0.82 * var(--u));
+  color: var(--teal-d);
+  padding: calc(0.4 * var(--u)) 0;
+}

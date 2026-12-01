@@ -1,10 +1,12 @@
-// Crea la base de datos (si no existe) y las tablas de db/schema.sql.
-// Uso: npm run db:init
+// Crea la base de datos (si no existe), las tablas de db/schema.sql, aplica migraciones
+// sobre tablas antiguas y carga el menú inicial de db/seed.sql.
+// Uso: npm run db:init (se puede ejecutar varias veces sin perder datos)
 import fs from 'node:fs';
 import mysql from 'mysql2/promise';
 import { config } from './config.js';
 
 const schema = fs.readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8');
+const seed = fs.readFileSync(new URL('../db/seed.sql', import.meta.url), 'utf8');
 
 if (!/^[A-Za-z0-9_]+$/.test(config.db.name)) {
   throw new Error('DB_NAME solo puede contener letras, números y guiones bajos.');
@@ -16,7 +18,16 @@ const conn = await mysql.createConnection({
   user: config.db.user,
   password: config.db.password,
   multipleStatements: true,
+  charset: 'utf8mb4',
 });
+
+async function columnInfo(table, column) {
+  const [rows] = await conn.query(
+    'SELECT DATA_TYPE AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [config.db.name, table, column],
+  );
+  return rows[0] || null;
+}
 
 try {
   await conn.query(
@@ -24,7 +35,23 @@ try {
   );
   await conn.query(`USE \`${config.db.name}\``);
   await conn.query(schema);
-  console.log(`Base de datos "${config.db.name}" lista (tablas: orders, order_items).`);
+
+  // Migraciones para bases creadas con la versión anterior (solo pedidos del poke)
+  if (!(await columnInfo('orders', 'order_kind'))) {
+    await conn.query("ALTER TABLE orders ADD COLUMN order_kind VARCHAR(10) NOT NULL DEFAULT 'nikkei' AFTER order_number");
+    console.log('Migración: columna orders.order_kind agregada.');
+  }
+  const itemType = await columnInfo('order_items', 'item_type');
+  if (itemType && itemType.type === 'enum') {
+    await conn.query('ALTER TABLE order_items MODIFY item_type VARCHAR(20) NOT NULL, MODIFY item_id VARCHAR(40) NOT NULL');
+    console.log('Migración: order_items.item_type ahora acepta los tipos del bufé.');
+  }
+
+  await conn.query(seed);
+  const [[counts]] = await conn.query(
+    'SELECT (SELECT COUNT(*) FROM menu_items) AS items, (SELECT COUNT(*) FROM plates) AS plates',
+  );
+  console.log(`Base de datos "${config.db.name}" lista. Menú: ${counts.items} productos, ${counts.plates} platos.`);
 } finally {
   await conn.end();
 }

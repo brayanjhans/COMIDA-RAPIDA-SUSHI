@@ -1,9 +1,13 @@
--- Esquema de la base de datos de pedidos de Poke Pal (MySQL 8).
+-- Esquema de la base de datos de Poke Pal (MySQL 8).
 -- La base de datos se crea con el nombre de DB_NAME (npm run db:init).
 
+-- ------------------------------------------------------------
+-- Pedidos
+-- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS orders (
   id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   order_number   VARCHAR(20)  NULL,
+  order_kind     VARCHAR(10)  NOT NULL DEFAULT 'nikkei',
   customer_name  VARCHAR(80)  NOT NULL,
   customer_phone VARCHAR(25)  NOT NULL,
   delivery_mode  ENUM('pickup', 'delivery') NOT NULL,
@@ -22,15 +26,61 @@ CREATE TABLE IF NOT EXISTS orders (
   KEY idx_orders_status (status)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
+-- item_type: base | ingredient | sauce | side | drink (Nikkei)
+--            plate | portion | crema | extra (Bufé criollo)
 CREATE TABLE IF NOT EXISTS order_items (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   order_id    INT UNSIGNED NOT NULL,
-  item_type   ENUM('base', 'ingredient', 'sauce', 'side', 'drink') NOT NULL,
-  item_id     VARCHAR(30)  NOT NULL,
+  item_type   VARCHAR(20)  NOT NULL,
+  item_id     VARCHAR(40)  NOT NULL,
   item_name   VARCHAR(80)  NOT NULL,
   unit_price  DECIMAL(10, 2) NOT NULL,
   quantity    SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   PRIMARY KEY (id),
   KEY idx_items_order (order_id),
   CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Menú del Bufé criollo (lo editará el panel admin)
+-- ------------------------------------------------------------
+-- kind: porcion = va en una división del plato
+--       crema   = botella, gratis
+--       extra   = se pide por cantidad (entradas, bebidas, gaseosas, postres)
+CREATE TABLE IF NOT EXISTS menu_categories (
+  id    VARCHAR(30) NOT NULL,
+  name  VARCHAR(60) NOT NULL,
+  kind  ENUM('porcion', 'crema', 'extra') NOT NULL,
+  sort  SMALLINT    NOT NULL DEFAULT 0,
+  PRIMARY KEY (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS menu_items (
+  id            VARCHAR(40)   NOT NULL,
+  category_id   VARCHAR(30)   NOT NULL,
+  name          VARCHAR(80)   NOT NULL,
+  price         DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  icon          VARCHAR(16)   NULL,
+  image         VARCHAR(200)  NOT NULL,
+  portion_image VARCHAR(200)  NULL,
+  color         VARCHAR(9)    NULL,
+  available     TINYINT(1)    NOT NULL DEFAULT 1,
+  sort          SMALLINT      NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_items_category (category_id, sort),
+  CONSTRAINT fk_items_category FOREIGN KEY (category_id) REFERENCES menu_categories (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- zones: divisiones del plato en coordenadas normalizadas de la imagen
+--        [{ "x": centro, "y": centro, "w": ancho, "h": alto }, ...] (la primera es la principal)
+CREATE TABLE IF NOT EXISTS plates (
+  id         VARCHAR(40)   NOT NULL,
+  name       VARCHAR(80)   NOT NULL,
+  short_name VARCHAR(30)   NOT NULL,
+  price      DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  image      VARCHAR(200)  NOT NULL,
+  zones      JSON          NOT NULL,
+  available  TINYINT(1)    NOT NULL DEFAULT 1,
+  sort       SMALLINT      NOT NULL DEFAULT 0,
+  PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

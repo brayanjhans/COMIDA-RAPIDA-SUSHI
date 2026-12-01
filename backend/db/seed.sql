@@ -1,0 +1,90 @@
+-- Menú inicial del Bufé criollo con PRECIOS DE EJEMPLO en soles (S/).
+-- Usa INSERT IGNORE: solo carga lo que falta, así no pisa los cambios hechos luego desde el panel admin.
+
+INSERT IGNORE INTO menu_categories (id, name, kind, sort) VALUES
+  ('fondos',       'Fondos',       'porcion', 1),
+  ('bases',        'Bases',        'porcion', 2),
+  ('guarniciones', 'Guarniciones', 'porcion', 3),
+  ('cremas',       'Cremas',       'crema',   4),
+  ('entradas',     'Entradas',     'extra',   5),
+  ('bebidas',      'Refrescos',    'extra',   6),
+  ('gaseosas',     'Gaseosas',     'extra',   7),
+  ('postres',      'Postres',      'extra',   8);
+
+INSERT IGNORE INTO menu_items (id, category_id, name, price, icon, image, portion_image, color, sort) VALUES
+  -- Fondos
+  ('lomo_saltado',     'fondos', 'Lomo saltado',      14.00, '🥩', '/img/bufe/bandejas/lomo_saltado.webp',     '/img/bufe/porciones/lomo_saltado.webp',     NULL, 1),
+  ('aji_de_gallina',   'fondos', 'Ají de gallina',    11.00, '🍛', '/img/bufe/bandejas/aji_de_gallina.webp',   '/img/bufe/porciones/aji_de_gallina.webp',   NULL, 2),
+  ('seco_de_res',      'fondos', 'Seco de res',       13.00, '🍲', '/img/bufe/bandejas/seco_de_res.webp',      '/img/bufe/porciones/seco_de_res.webp',      NULL, 3),
+  ('pollo_a_la_brasa', 'fondos', 'Pollo a la brasa',  12.00, '🍗', '/img/bufe/bandejas/pollo_a_la_brasa.webp', '/img/bufe/porciones/pollo_a_la_brasa.webp', NULL, 4),
+  ('chicharron',       'fondos', 'Chicharrón',        13.00, '🥓', '/img/bufe/bandejas/chicharron.webp',       '/img/bufe/porciones/chicharron.webp',       NULL, 5),
+  ('arroz_con_pollo',  'fondos', 'Arroz con pollo',   10.00, '🍚', '/img/bufe/bandejas/arroz_con_pollo.webp',  '/img/bufe/porciones/arroz_con_pollo.webp',  NULL, 6),
+  ('carapulcra',       'fondos', 'Carapulcra',        11.00, '🥘', '/img/bufe/bandejas/carapulcra.webp',       '/img/bufe/porciones/carapulcra.webp',       NULL, 7),
+  ('cau_cau',          'fondos', 'Cau cau',           10.00, '🍲', '/img/bufe/bandejas/cau_cau.webp',          '/img/bufe/porciones/cau_cau.webp',          NULL, 8),
+  -- Bases
+  ('arroz_blanco',     'bases', 'Arroz blanco',       3.00, '🍚', '/img/bufe/bandejas/arroz_blanco.webp',     '/img/bufe/porciones/arroz_blanco.webp',     NULL, 1),
+  ('arroz_con_choclo', 'bases', 'Arroz con choclo',   4.00, '🌽', '/img/bufe/bandejas/arroz_con_choclo.webp', '/img/bufe/porciones/arroz_con_choclo.webp', NULL, 2),
+  ('tacu_tacu',        'bases', 'Tacu tacu',          6.00, '🫘', '/img/bufe/bandejas/tacu_tacu.webp',        '/img/bufe/porciones/tacu_tacu.webp',        NULL, 3),
+  ('frejoles',         'bases', 'Frejoles',           5.00, '🫘', '/img/bufe/bandejas/frejoles.webp',         '/img/bufe/porciones/frejoles.webp',         NULL, 4),
+  ('papa_sancochada',  'bases', 'Papa sancochada',    3.00, '🥔', '/img/bufe/bandejas/papa_sancochada.webp',  '/img/bufe/porciones/papa_sancochada.webp',  NULL, 5),
+  ('yuca_frita',       'bases', 'Yuca frita',         4.00, '🍟', '/img/bufe/bandejas/yuca_frita.webp',       '/img/bufe/porciones/yuca_frita.webp',       NULL, 6),
+  ('camote',           'bases', 'Camote',             3.00, '🍠', '/img/bufe/bandejas/camote.webp',           '/img/bufe/porciones/camote.webp',           NULL, 7),
+  ('platano_frito',    'bases', 'Plátano frito',      4.00, '🍌', '/img/bufe/bandejas/platano_frito.webp',    '/img/bufe/porciones/platano_frito.webp',    NULL, 8),
+  -- Guarniciones
+  ('salsa_criolla',    'guarniciones', 'Salsa criolla',       2.00, '🧅', '/img/bufe/bandejas/salsa_criolla.webp',    '/img/bufe/porciones/salsa_criolla.webp',    NULL, 1),
+  ('choclo',           'guarniciones', 'Choclo',              3.00, '🌽', '/img/bufe/bandejas/choclo.webp',           '/img/bufe/porciones/choclo.webp',           NULL, 2),
+  ('papa_huancaina',   'guarniciones', 'Papa a la huancaína', 6.00, '🥔', '/img/bufe/bandejas/papa_huancaina.webp',   '/img/bufe/porciones/papa_huancaina.webp',   NULL, 3),
+  ('causa',            'guarniciones', 'Causa',               6.00, '🥑', '/img/bufe/bandejas/causa.webp',            '/img/bufe/porciones/causa.webp',            NULL, 4),
+  ('ensalada_criolla', 'guarniciones', 'Ensalada criolla',    3.00, '🥗', '/img/bufe/bandejas/ensalada_criolla.webp', '/img/bufe/porciones/ensalada_criolla.webp', NULL, 5),
+  ('ocopa',            'guarniciones', 'Ocopa',               6.00, '🌿', '/img/bufe/bandejas/ocopa.webp',            '/img/bufe/porciones/ocopa.webp',            NULL, 6),
+  ('tamal',            'guarniciones', 'Tamal',               5.00, '🫔', '/img/bufe/bandejas/tamal.webp',            '/img/bufe/porciones/tamal.webp',            NULL, 7),
+  ('huevo_frito',      'guarniciones', 'Huevo frito',         2.50, '🍳', '/img/bufe/bandejas/huevo_frito.webp',      '/img/bufe/porciones/huevo_frito.webp',      NULL, 8),
+  -- Cremas (gratis)
+  ('aji_amarillo', 'cremas', 'Ají amarillo', 0, NULL, '/img/bufe/cremas/aji_amarillo.webp', NULL, '#f0a22e', 1),
+  ('huacatay',     'cremas', 'Huacatay',     0, NULL, '/img/bufe/cremas/huacatay.webp',     NULL, '#6f9a35', 2),
+  ('huancaina',    'cremas', 'Huancaína',    0, NULL, '/img/bufe/cremas/huancaina.webp',    NULL, '#f1d27a', 3),
+  ('rocoto',       'cremas', 'Rocoto',       0, NULL, '/img/bufe/cremas/rocoto.webp',       NULL, '#d63a2c', 4),
+  -- Entradas
+  ('ceviche',      'entradas', 'Ceviche',       15.00, '🐟', '/img/bufe/entradas/ceviche.webp',      NULL, NULL, 1),
+  ('papa_rellena', 'entradas', 'Papa rellena',   6.00, '🥔', '/img/bufe/entradas/papa_rellena.webp', NULL, NULL, 2),
+  ('causa_limena', 'entradas', 'Causa limeña',   9.00, '🥑', '/img/bufe/entradas/causa_limena.webp', NULL, NULL, 3),
+  ('sopa_criolla', 'entradas', 'Sopa criolla',  12.00, '🍜', '/img/bufe/entradas/sopa_criolla.webp', NULL, NULL, 4),
+  -- Refrescos (vaso y jarra de 1 L)
+  ('chicha_vaso',    'bebidas', 'Chicha morada (vaso)',  4.00, '🍇', '/img/bufe/bebidas/chicha_vaso.webp',    NULL, NULL, 1),
+  ('chicha_jarra',   'bebidas', 'Chicha morada (jarra)', 15.00, '🍇', '/img/bufe/bebidas/chicha_jarra.webp',   NULL, NULL, 2),
+  ('limonada_vaso',  'bebidas', 'Limonada (vaso)',       4.00, '🍋', '/img/bufe/bebidas/limonada_vaso.webp',  NULL, NULL, 3),
+  ('limonada_jarra', 'bebidas', 'Limonada (jarra)',      14.00, '🍋', '/img/bufe/bebidas/limonada_jarra.webp', NULL, NULL, 4),
+  ('maracuya_vaso',  'bebidas', 'Maracuyá (vaso)',       4.00, '🥭', '/img/bufe/bebidas/maracuya_vaso.webp',  NULL, NULL, 5),
+  ('maracuya_jarra', 'bebidas', 'Maracuyá (jarra)',      15.00, '🥭', '/img/bufe/bebidas/maracuya_jarra.webp', NULL, NULL, 6),
+  ('pina_vaso',      'bebidas', 'Piña (vaso)',           4.00, '🍍', '/img/bufe/bebidas/pina_vaso.webp',      NULL, NULL, 7),
+  ('pina_jarra',     'bebidas', 'Piña (jarra)',          14.00, '🍍', '/img/bufe/bebidas/pina_jarra.webp',     NULL, NULL, 8),
+  -- Gaseosas y agua (botella personal)
+  ('inca_kola',            'gaseosas', 'Inca Kola',            3.50, '🥤', '/img/bufe/gaseosas/inca_kola.webp',            NULL, NULL, 1),
+  ('inca_kola_zero',       'gaseosas', 'Inca Kola Zero',       3.50, '🥤', '/img/bufe/gaseosas/inca_kola_zero.webp',       NULL, NULL, 2),
+  ('coca_cola',            'gaseosas', 'Coca-Cola',            3.50, '🥤', '/img/bufe/gaseosas/coca_cola.webp',            NULL, NULL, 3),
+  ('coca_cola_sin_azucar', 'gaseosas', 'Coca-Cola Sin Azúcar', 3.50, '🥤', '/img/bufe/gaseosas/coca_cola_sin_azucar.webp', NULL, NULL, 4),
+  ('fanta',                'gaseosas', 'Fanta',                3.50, '🥤', '/img/bufe/gaseosas/fanta.webp',                NULL, NULL, 5),
+  ('sprite',               'gaseosas', 'Sprite',               3.50, '🥤', '/img/bufe/gaseosas/sprite.webp',               NULL, NULL, 6),
+  ('agua_san_luis',        'gaseosas', 'Agua San Luis',        2.50, '💧', '/img/bufe/gaseosas/agua_san_luis.webp',        NULL, NULL, 7),
+  ('agua_san_mateo',       'gaseosas', 'Agua San Mateo',       2.50, '💧', '/img/bufe/gaseosas/agua_san_mateo.webp',       NULL, NULL, 8),
+  -- Postres
+  ('mazamorra_morada', 'postres', 'Mazamorra morada',    5.00, '🍮', '/img/bufe/bebidas/mazamorra_morada.webp', NULL, NULL, 1),
+  ('arroz_con_leche',  'postres', 'Arroz con leche',     5.00, '🍚', '/img/bufe/bebidas/arroz_con_leche.webp',  NULL, NULL, 2),
+  ('suspiro_limena',   'postres', 'Suspiro a la limeña', 7.00, '🍨', '/img/bufe/bebidas/suspiro_limena.webp',   NULL, NULL, 3),
+  ('picarones',        'postres', 'Picarones',           9.00, '🍩', '/img/bufe/bebidas/picarones.webp',        NULL, NULL, 4);
+
+-- Las divisiones (zones) dependen de la imagen del plato: se sincronizan siempre.
+INSERT INTO plates (id, name, short_name, price, image, zones, sort) VALUES
+  ('plato_2', 'Plato de 2 divisiones', '2 div.', 0, '/img/bufe/platos/plato_2.webp',
+   '[{"x":0.29,"y":0.49,"w":0.37,"h":0.72},{"x":0.71,"y":0.49,"w":0.37,"h":0.72}]', 1),
+  ('plato_3', 'Plato de 3 divisiones', '3 div.', 0, '/img/bufe/platos/plato_3.webp',
+   '[{"x":0.5,"y":0.69,"w":0.7,"h":0.38},{"x":0.3,"y":0.29,"w":0.33,"h":0.31},{"x":0.7,"y":0.29,"w":0.33,"h":0.31}]', 2),
+  ('plato_4', 'Plato de 4 divisiones', '4 div.', 0, '/img/bufe/platos/plato_4.webp',
+   '[{"x":0.5,"y":0.7,"w":0.66,"h":0.38},{"x":0.2,"y":0.37,"w":0.21,"h":0.27},{"x":0.5,"y":0.25,"w":0.3,"h":0.26},{"x":0.8,"y":0.37,"w":0.21,"h":0.27}]', 3),
+  ('plato_5', 'Plato de 5 divisiones', '5 div.', 0, '/img/bufe/platos/plato_5.webp',
+   '[{"x":0.5,"y":0.5,"w":0.32,"h":0.32},{"x":0.26,"y":0.28,"w":0.3,"h":0.28},{"x":0.74,"y":0.28,"w":0.3,"h":0.28},{"x":0.26,"y":0.73,"w":0.3,"h":0.28},{"x":0.74,"y":0.73,"w":0.3,"h":0.28}]', 4),
+  ('plato_abanico_5', 'Plato abanico de 5 divisiones', 'Abanico', 0, '/img/bufe/platos/plato_abanico_5.webp',
+   '[{"x":0.5,"y":0.71,"w":0.68,"h":0.36},{"x":0.17,"y":0.37,"w":0.19,"h":0.21},{"x":0.38,"y":0.21,"w":0.21,"h":0.19},{"x":0.62,"y":0.21,"w":0.21,"h":0.19},{"x":0.83,"y":0.37,"w":0.19,"h":0.21}]', 5),
+  ('plato_ovalado_4', 'Fuente ovalada de 4 divisiones', 'Fuente', 0, '/img/bufe/platos/plato_ovalado_4.webp',
+   '[{"x":0.3,"y":0.5,"w":0.35,"h":0.74},{"x":0.7,"y":0.23,"w":0.33,"h":0.21},{"x":0.7,"y":0.47,"w":0.33,"h":0.19},{"x":0.7,"y":0.74,"w":0.33,"h":0.23}]', 6)
+ON DUPLICATE KEY UPDATE zones = VALUES(zones);

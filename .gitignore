@@ -9,3 +9,7 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# Originales de diseño (hojas de Google Flow en 2K y recortes): pesan ~45 MB y la web no los usa.
+# Las imágenes optimizadas que sí usa la tienda están en frontend/public/img.
+design/

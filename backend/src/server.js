@@ -1,7 +1,8 @@
 import express from 'express';
 import { config } from './config.js';
-import { ASSETS } from './menu.js';
-import { validateOrder } from './orders.js';
+import { ALLOWED_TIPS, ASSETS, DELIVERY_FEE, LOCATIONS } from './menu.js';
+import { validateBufeOrder, validateOrder } from './orders.js';
+import { indexMenu, loadMenu } from './catalog.js';
 import { pingDb, saveOrder } from './db.js';
 
 const app = express();
@@ -32,7 +33,7 @@ app.get('/api/health', async (req, res) => {
 // Proxy de imágenes: el navegador solo ve /api/assets/<clave>; la URL real del CDN queda en el servidor.
 app.get('/api/assets/:key', async (req, res) => {
   const asset = Object.hasOwn(ASSETS, req.params.key) ? ASSETS[req.params.key] : null;
-  if (!asset) return res.status(404).json({ error: 'Asset not found' });
+  if (!asset) return res.status(404).json({ error: 'Imagen no encontrada' });
 
   const cdnUrl = config.assetCdnBase + asset.file;
   const upstream = config.imageOptimizerUrl
@@ -51,8 +52,30 @@ app.get('/api/assets/:key', async (req, res) => {
   }
 });
 
+// Menú del Bufé criollo (categorías, productos con precio e imágenes, y modelos de plato)
+app.get('/api/menu', async (req, res) => {
+  try {
+    const menu = await loadMenu();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json({ ...menu, deliveryFee: DELIVERY_FEE, locations: LOCATIONS, tips: ALLOWED_TIPS });
+  } catch (err) {
+    console.error('Error leyendo el menú:', err.message);
+    res.status(503).json({ error: 'No se pudo cargar el menú. Intenta de nuevo.' });
+  }
+});
+
 app.post('/api/orders', async (req, res) => {
-  const result = validateOrder(req.body);
+  let result;
+  if (req.body && req.body.kind === 'bufe') {
+    try {
+      result = validateBufeOrder(req.body, indexMenu(await loadMenu()));
+    } catch (err) {
+      console.error('Error leyendo el menú:', err.message);
+      return res.status(503).json({ error: 'No se pudo validar el pedido. Intenta de nuevo.' });
+    }
+  } else {
+    result = validateOrder(req.body);
+  }
   if (!result.ok) return res.status(400).json({ error: result.error });
 
   let orderNumber;
@@ -60,10 +83,10 @@ app.post('/api/orders', async (req, res) => {
     orderNumber = await saveOrder(result.order);
   } catch (err) {
     console.error('Error guardando el pedido:', err.message);
-    return res.status(500).json({ error: 'Could not save your order. Please try again.' });
+    return res.status(500).json({ error: 'No se pudo guardar tu pedido. Intenta de nuevo.' });
   }
 
-  console.log(`Nuevo pedido ${orderNumber}: $${result.order.total.toFixed(2)} (${result.order.deliveryMode})`);
+  console.log(`Nuevo pedido ${orderNumber} (${result.order.kind}): S/ ${result.order.total.toFixed(2)} (${result.order.deliveryMode})`);
   res.status(201).json({
     orderNumber,
     total: result.order.total,

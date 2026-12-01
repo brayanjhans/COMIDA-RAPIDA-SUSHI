@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 // Extract the pure logic block directly from index.html so tests verify the exact app code
-const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const html = fs.readFileSync(new URL('../nikkei.html', import.meta.url), 'utf8');
 const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-assert.ok(scriptMatch, 'Inline <script> should exist in index.html');
+assert.ok(scriptMatch, 'Inline <script> should exist in nikkei.html');
 
 const pureStart = scriptMatch[1].indexOf('const SHEET_W = 2048;');
 const pureEnd = scriptMatch[1].indexOf('window.__POKE_LOGIC__ = {');
-assert.ok(pureStart !== -1 && pureEnd !== -1, 'Pure logic section should exist in index.html');
+assert.ok(pureStart !== -1 && pureEnd !== -1, 'Pure logic section should exist in nikkei.html');
 
 const pureSnippet = scriptMatch[1].slice(pureStart, pureEnd) + `
   globalThis.EXPORTED = {
@@ -80,8 +80,8 @@ test('calculateTotal sums rice, toppings, side, and optional delivery fee accura
     sideId: 'gyoza',
     deliveryMode: 'delivery',
   };
-  assert.equal(calculateTotal(st, false), 16.75); // 8 + 3 + 1 + 0.75 + 4
-  assert.equal(calculateTotal(st, true), 20.75); // +4 delivery
+  assert.equal(calculateTotal(st, false), 43.5); // 18 + 8 + 3 + 2.50 + 12 (soles)
+  assert.equal(calculateTotal(st, true), 49.5); // +6 delivery
 });
 
 test('computeStepStates tracks progression and Top it off enablement', () => {
@@ -129,15 +129,15 @@ test('calculateTotal includes drinks quantities and tip percentage accurately', 
     hasRice: true,
     piles: [{ id: 'salmon', nx: 0.5, ny: 0.37 }],
     sideId: 'miso',
-    drinks: { yuzu: 2, matcha: 1 }, // 2*3.00 + 3.50 = 9.50
+    drinks: { yuzu: 2, matcha: 1 }, // 2*8 + 9 = 25
     deliveryMode: 'delivery',
   };
-  // Subtotal: 8 + 3 + 2.50 + 9.50 = 23.00
-  assert.equal(calculateTotal(st, false, 0), 23.0);
-  // With delivery +4 = 27.00
-  assert.equal(calculateTotal(st, true, 0), 27.0);
-  // With 15% tip on subtotal (23 * 0.15 = 3.45) + delivery 4 = 30.45
-  assert.equal(calculateTotal(st, true, 15), 30.45);
+  // Subtotal: 18 + 8 + 7 + 25 = 58
+  assert.equal(calculateTotal(st, false, 0), 58.0);
+  // Con delivery +6 = 64
+  assert.equal(calculateTotal(st, true, 0), 64.0);
+  // Con 15% de propina (58 * 0.15 = 8.70) + delivery 6 = 72.70
+  assert.equal(Math.round(calculateTotal(st, true, 15) * 100) / 100, 72.7);
 });
 
 test('buildAutoSauceStroke and generateRandomBowl produce valid bowls inside rice ellipse', () => {

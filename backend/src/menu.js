@@ -1,47 +1,50 @@
-// Precios oficiales del menú. El backend recalcula el total con estos valores,
-// así el cliente no puede manipular el precio del pedido.
+// Precios oficiales (en soles) de la sección Nikkei y datos comunes a todos los pedidos.
+// El backend recalcula el total con estos valores, así el cliente no puede manipular el precio.
+// El menú del Bufé criollo vive en MySQL (tablas menu_*, ver src/catalog.js).
 
-export const RICE_PRICE = 8.0;
-export const DELIVERY_FEE = 4.0;
+export const CURRENCY = 'S/';
+export const RICE_PRICE = 18.0;
+export const DELIVERY_FEE = 6.0;
 export const MAX_PILES = 8;
 export const MAX_DRINK_QTY = 20;
 export const ALLOWED_TIPS = [0, 10, 15, 20];
 
 export const INGREDIENTS = {
-  salmon: { name: 'Salmon', price: 3.0 },
-  tuna: { name: 'Tuna', price: 3.0 },
-  avocado: { name: 'Avocado', price: 1.0 },
-  edamame: { name: 'Edamame', price: 0.75 },
-  cucumber: { name: 'Cucumber', price: 0.75 },
-  mango: { name: 'Mango', price: 1.0 },
-  seaweed: { name: 'Seaweed salad', price: 0.75 },
+  salmon: { name: 'Salmón', price: 8.0 },
+  tuna: { name: 'Atún', price: 8.0 },
+  avocado: { name: 'Palta', price: 3.0 },
+  edamame: { name: 'Edamame', price: 2.5 },
+  cucumber: { name: 'Pepino', price: 2.0 },
+  mango: { name: 'Mango', price: 3.0 },
+  seaweed: { name: 'Ensalada de wakame', price: 2.5 },
 };
 
 export const SAUCES = {
   shoyu: { name: 'Shoyu', price: 0 },
-  spicymayo: { name: 'Spicy mayo', price: 0 },
+  spicymayo: { name: 'Mayo picante', price: 0 },
   ponzu: { name: 'Ponzu', price: 0 },
 };
 
 export const SIDES = {
-  miso: { name: 'Miso soup', price: 2.5 },
-  gyoza: { name: 'Gyoza', price: 4.0 },
-  crackers: { name: 'Prawn crackers', price: 3.5 },
+  miso: { name: 'Sopa miso', price: 7.0 },
+  gyoza: { name: 'Gyozas', price: 12.0 },
+  crackers: { name: 'Galletas de langostino', price: 9.0 },
 };
 
 export const DRINKS = {
-  yuzu: { name: 'Yuzu Sparkling', price: 3.0 },
-  matcha: { name: 'Matcha Iced Tea', price: 3.5 },
-  ramune: { name: 'Melon Ramune', price: 3.25 },
-  coconut: { name: 'Chilled Coconut Water', price: 3.0 },
+  yuzu: { name: 'Yuzu con gas', price: 8.0 },
+  matcha: { name: 'Té matcha helado', price: 9.0 },
+  ramune: { name: 'Ramune de melón', price: 10.0 },
+  coconut: { name: 'Agua de coco', price: 8.0 },
 };
 
+// Locales para recoger y direcciones de delivery de ejemplo (en la fase 4 se pedirá la dirección real)
 export const LOCATIONS = {
   pickup: [
-    'Poke Pal — Harbor St (Ready in 15 min)',
-    'Poke Pal — Bayside Market (Ready in 20 min)',
+    'Poke Pal — Miraflores (listo en 15 min)',
+    'Poke Pal — San Isidro (listo en 20 min)',
   ],
-  delivery: ['412 Coral Ave, Apt 3B', '88 Tidewater Way, Suite 200'],
+  delivery: ['Av. Larco 412, Dpto. 3B, Miraflores', 'Calle Las Begonias 88, Of. 200, San Isidro'],
 };
 
 // Imágenes: clave pública -> { archivo en el CDN privado, ancho }

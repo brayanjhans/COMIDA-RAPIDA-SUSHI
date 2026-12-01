@@ -10,6 +10,7 @@ export const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   decimalNumbers: true,
+  charset: 'utf8mb4',
 });
 
 // Los números de pedido continúan la numeración que ya usaba la app (PP-2481, PP-2482, ...)
@@ -23,10 +24,11 @@ export async function saveOrder(order) {
 
     const [result] = await conn.execute(
       `INSERT INTO orders
-         (customer_name, customer_phone, delivery_mode, location, tip_pct,
+         (order_kind, customer_name, customer_phone, delivery_mode, location, tip_pct,
           subtotal, delivery_fee, tip_amount, total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        order.kind || 'nikkei',
         order.name,
         order.phone,
         order.deliveryMode,

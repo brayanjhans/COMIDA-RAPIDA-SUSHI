@@ -34,6 +34,15 @@ export default defineConfig(({mode}) => {
         },
       },
     ],
+    // Dos páginas: el Bufé criollo (index.html) y la sección Nikkei (nikkei.html)
+    build: {
+      rollupOptions: {
+        input: {
+          bufe: path.resolve(root, 'index.html'),
+          nikkei: path.resolve(root, 'nikkei.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(root, '.'),
