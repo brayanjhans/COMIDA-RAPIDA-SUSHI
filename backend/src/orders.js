@@ -51,13 +51,24 @@ export function validateOrder(body) {
     if (qty > 0) drinks[id] = qty;
   }
 
-  let subtotal = RICE_PRICE;
-  for (const id of piles) subtotal += INGREDIENTS[id].price;
-  if (sideId) subtotal += SIDES[sideId].price;
-  for (const [id, qty] of Object.entries(drinks)) subtotal += DRINKS[id].price * qty;
+  // Líneas del pedido (se guardan en order_items)
+  const items = [{ type: 'base', id: 'rice', name: 'Sushi rice', unitPrice: RICE_PRICE, quantity: 1 }];
+  const pileCounts = {};
+  for (const id of piles) pileCounts[id] = (pileCounts[id] || 0) + 1;
+  for (const [id, qty] of Object.entries(pileCounts)) {
+    items.push({ type: 'ingredient', id, name: INGREDIENTS[id].name, unitPrice: INGREDIENTS[id].price, quantity: qty });
+  }
+  for (const id of sauces) {
+    items.push({ type: 'sauce', id, name: SAUCES[id].name, unitPrice: SAUCES[id].price, quantity: 1 });
+  }
+  if (sideId) items.push({ type: 'side', id: sideId, name: SIDES[sideId].name, unitPrice: SIDES[sideId].price, quantity: 1 });
+  for (const [id, qty] of Object.entries(drinks)) {
+    items.push({ type: 'drink', id, name: DRINKS[id].name, unitPrice: DRINKS[id].price, quantity: qty });
+  }
 
+  const subtotal = items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
   const deliveryFee = mode === 'delivery' ? DELIVERY_FEE : 0;
-  const tip = subtotal * (tipPct / 100);
+  const tip = round2(subtotal * (tipPct / 100));
 
   return {
     ok: true,
@@ -71,8 +82,10 @@ export function validateOrder(body) {
       sideId,
       drinks,
       tipPct,
+      items,
       subtotal: round2(subtotal),
       deliveryFee,
+      tipAmount: tip,
       total: round2(subtotal + deliveryFee + tip),
     },
   };

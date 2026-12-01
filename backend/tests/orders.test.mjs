@@ -23,6 +23,14 @@ test('recalcula el total con precios del servidor', () => {
   assert.deepEqual(r.order.sauces, ['shoyu']);
 });
 
+test('genera las líneas del pedido para la base de datos', () => {
+  const r = validateOrder({ ...base, piles: ['salmon', 'salmon', 'avocado'] });
+  const salmon = r.order.items.find((it) => it.id === 'salmon');
+  assert.equal(salmon.quantity, 2);
+  assert.equal(r.order.items[0].type, 'base');
+  assert.equal(r.order.items.filter((it) => it.type === 'sauce').length, 1);
+});
+
 test('suma delivery y propina sobre el subtotal', () => {
   const r = validateOrder({ ...base, deliveryMode: 'delivery', location: '412 Coral Ave, Apt 3B', tipPct: 10 });
   assert.equal(r.ok, true);

@@ -15,4 +15,11 @@ export const config = {
   assetCdnBase: required('ASSET_CDN_BASE'),
   imageOptimizerUrl: process.env.IMAGE_OPTIMIZER_URL || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
+  db: {
+    host: process.env.DB_HOST || 'localhost',
+    port: Number(process.env.DB_PORT) || 3306,
+    user: required('DB_USER'),
+    password: process.env.DB_PASSWORD || '',
+    name: process.env.DB_NAME || 'poke_pal',
+  },
 };

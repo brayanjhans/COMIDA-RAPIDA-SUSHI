@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from './config.js';
 import { ASSETS } from './menu.js';
 import { validateOrder } from './orders.js';
+import { pingDb, saveOrder } from './db.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -19,8 +20,13 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true });
+app.get('/api/health', async (req, res) => {
+  try {
+    await pingDb();
+    res.json({ ok: true, db: 'up' });
+  } catch {
+    res.status(503).json({ ok: false, db: 'down' });
+  }
 });
 
 // Proxy de imágenes: el navegador solo ve /api/assets/<clave>; la URL real del CDN queda en el servidor.
@@ -45,13 +51,18 @@ app.get('/api/assets/:key', async (req, res) => {
   }
 });
 
-let orderCounter = 2481;
-
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   const result = validateOrder(req.body);
   if (!result.ok) return res.status(400).json({ error: result.error });
 
-  const orderNumber = `PP-${orderCounter++}`;
+  let orderNumber;
+  try {
+    orderNumber = await saveOrder(result.order);
+  } catch (err) {
+    console.error('Error guardando el pedido:', err.message);
+    return res.status(500).json({ error: 'Could not save your order. Please try again.' });
+  }
+
   console.log(`Nuevo pedido ${orderNumber}: $${result.order.total.toFixed(2)} (${result.order.deliveryMode})`);
   res.status(201).json({
     orderNumber,
@@ -62,6 +73,12 @@ app.post('/api/orders', (req, res) => {
   });
 });
 
-app.listen(config.port, () => {
+app.listen(config.port, async () => {
   console.log(`Backend escuchando en http://localhost:${config.port}`);
+  try {
+    await pingDb();
+    console.log(`Conectado a MySQL (${config.db.host}:${config.db.port}/${config.db.name})`);
+  } catch (err) {
+    console.error(`No se pudo conectar a MySQL: ${err.message}. Revisa DB_* en backend/.env y ejecuta "npm run db:init".`);
+  }
 });
