@@ -17,6 +17,8 @@ const pureSnippet = scriptMatch[1].slice(pureStart, pureEnd) + `
     computeSpriteLayout,
     placeToppingInRice,
     calculateTotal,
+    buildAutoSauceStroke,
+    generateRandomBowl,
     computeStepStates,
     isInsideRiceEllipse,
     RICE_ELLIPSE,
@@ -120,4 +122,40 @@ test('computeStepStates tracks progression and Top it off enablement', () => {
 test('isInsideRiceEllipse accurately checks center vs corners', () => {
   assert.equal(isInsideRiceEllipse(0.5, 0.375), true);
   assert.equal(isInsideRiceEllipse(0.02, 0.95), false);
+});
+
+test('calculateTotal includes drinks quantities and tip percentage accurately', () => {
+  const st = {
+    hasRice: true,
+    piles: [{ id: 'salmon', nx: 0.5, ny: 0.37 }],
+    sideId: 'miso',
+    drinks: { yuzu: 2, matcha: 1 }, // 2*3.00 + 3.50 = 9.50
+    deliveryMode: 'delivery',
+  };
+  // Subtotal: 8 + 3 + 2.50 + 9.50 = 23.00
+  assert.equal(calculateTotal(st, false, 0), 23.0);
+  // With delivery +4 = 27.00
+  assert.equal(calculateTotal(st, true, 0), 27.0);
+  // With 15% tip on subtotal (23 * 0.15 = 3.45) + delivery 4 = 30.45
+  assert.equal(calculateTotal(st, true, 15), 30.45);
+});
+
+test('buildAutoSauceStroke and generateRandomBowl produce valid bowls inside rice ellipse', () => {
+  const stroke = sandbox.globalThis.EXPORTED.buildAutoSauceStroke('spicymayo', 0);
+  assert.ok(stroke && stroke.points.length >= 10);
+  assert.equal(stroke.color, '#ee8a3a');
+
+  let seed = 0.42;
+  const detRng = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  const bowl = sandbox.globalThis.EXPORTED.generateRandomBowl(detRng);
+  assert.equal(bowl.hasRice, true);
+  assert.ok(bowl.piles.length >= 3 && bowl.piles.length <= 5);
+  assert.equal(bowl.sauces.length, 1);
+  assert.ok(Boolean(bowl.sideId));
+  for (const p of bowl.piles) {
+    assert.equal(isInsideRiceEllipse(p.nx, p.ny, 1.0), true);
+  }
 });

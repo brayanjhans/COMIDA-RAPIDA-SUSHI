@@ -240,6 +240,246 @@
       justify-content: center;
       margin-top: calc(0.05 * var(--u));
     }
+    .pop-tip {
+      margin-top: calc(0.8 * var(--u));
+      padding-top: calc(0.65 * var(--u));
+      border-top: 1.5px dashed rgba(15, 59, 62, 0.22);
+      font-size: calc(0.78 * var(--u));
+      color: var(--teal-d);
+      font-weight: 500;
+      line-height: 1.35;
+    }
+
+    /* Nav badge for drinks count */
+    .nav-badge {
+      display: none;
+      margin-left: calc(0.32 * var(--u));
+      padding: calc(0.06 * var(--u)) calc(0.4 * var(--u));
+      border-radius: 999px;
+      background: var(--teal-d);
+      color: var(--cream);
+      font-size: calc(0.72 * var(--u));
+      font-weight: 700;
+      vertical-align: middle;
+    }
+    .nav-badge.show {
+      display: inline-block;
+    }
+
+    /* Interactive Nav Popover (Menu / Signature Bowls / Sides / Drinks) */
+    #nav-popover {
+      position: fixed;
+      left: max(calc(2.4 * var(--u)), calc((100vw - 100 * var(--u)) / 2 + 2.4 * var(--u)));
+      top: calc(4.15 * var(--u));
+      width: calc(28.5 * var(--u));
+      max-height: calc(45 * var(--u));
+      overflow-y: auto;
+      background: var(--cream);
+      color: var(--ink);
+      border: calc(0.16 * var(--u)) solid var(--teal);
+      border-radius: calc(1.1 * var(--u));
+      padding: calc(1.2 * var(--u)) calc(1.35 * var(--u));
+      box-shadow: 0 calc(1 * var(--u)) calc(2.4 * var(--u)) rgba(10, 40, 42, 0.34);
+      opacity: 0;
+      transform: translateY(calc(-0.7 * var(--u))) scale(0.96);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 82;
+    }
+    #nav-popover.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .np-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(0.6 * var(--u));
+      margin-bottom: calc(0.85 * var(--u));
+    }
+    .np-head h3 {
+      margin: 0;
+      font-family: 'Lilita One', cursive;
+      font-size: calc(1.55 * var(--u));
+      color: var(--teal);
+      letter-spacing: 0.02em;
+    }
+    .np-close {
+      width: calc(1.85 * var(--u));
+      height: calc(1.85 * var(--u));
+      border-radius: 50%;
+      border: 0;
+      background: rgba(15, 59, 62, 0.1);
+      color: var(--ink);
+      font-size: calc(1.1 * var(--u));
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .np-close:hover {
+      background: rgba(15, 59, 62, 0.2);
+    }
+    .np-sec {
+      margin-bottom: calc(0.85 * var(--u));
+    }
+    .np-sec:last-child {
+      margin-bottom: 0;
+    }
+    .np-sec-title {
+      font-size: calc(0.76 * var(--u));
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--coral-d);
+      margin-bottom: calc(0.45 * var(--u));
+    }
+    .np-list {
+      display: flex;
+      flex-direction: column;
+      gap: calc(0.45 * var(--u));
+    }
+    .np-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(0.6 * var(--u));
+      padding: calc(0.45 * var(--u)) calc(0.65 * var(--u));
+      background: rgba(213, 239, 236, 0.35);
+      border: calc(0.1 * var(--u)) solid rgba(13, 106, 110, 0.16);
+      border-radius: calc(0.65 * var(--u));
+    }
+    .np-info {
+      display: flex;
+      align-items: center;
+      gap: calc(0.5 * var(--u));
+      min-width: 0;
+    }
+    .np-ico {
+      font-size: calc(1.15 * var(--u));
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .np-name {
+      font-size: calc(0.9 * var(--u));
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .np-price {
+      font-family: 'Courier Prime', monospace;
+      font-size: calc(0.78 * var(--u));
+      font-weight: 700;
+      color: var(--teal-d);
+      margin-left: calc(0.35 * var(--u));
+    }
+    .np-action-btn {
+      flex: 0 0 auto;
+      background: var(--teal);
+      color: var(--cream);
+      border: 0;
+      border-radius: 999px;
+      padding: calc(0.32 * var(--u)) calc(0.78 * var(--u));
+      font-size: calc(0.78 * var(--u));
+      font-weight: 700;
+      transition: background 0.16s ease, transform 0.14s ease;
+    }
+    .np-action-btn:hover {
+      background: var(--teal-d);
+      transform: scale(1.04);
+    }
+    .np-action-btn.coral {
+      background: var(--coral);
+    }
+    .np-action-btn.coral:hover {
+      background: var(--coral-d);
+    }
+    .np-qty-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(0.35 * var(--u));
+    }
+    .np-qty-btn {
+      width: calc(1.65 * var(--u));
+      height: calc(1.65 * var(--u));
+      border-radius: 50%;
+      border: calc(0.12 * var(--u)) solid var(--teal);
+      background: #ffffff;
+      color: var(--teal-d);
+      font-size: calc(0.95 * var(--u));
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .np-qty-btn:hover {
+      background: var(--teal);
+      color: #ffffff;
+    }
+    .np-qty-val {
+      font-family: 'Courier Prime', monospace;
+      font-weight: 700;
+      font-size: calc(0.88 * var(--u));
+      min-width: calc(1.2 * var(--u));
+      text-align: center;
+    }
+    .sig-card {
+      background: rgba(255, 226, 220, 0.45);
+      border: calc(0.12 * var(--u)) solid rgba(242, 118, 106, 0.35);
+      border-radius: calc(0.8 * var(--u));
+      padding: calc(0.75 * var(--u)) calc(0.85 * var(--u));
+      display: flex;
+      flex-direction: column;
+      gap: calc(0.45 * var(--u));
+    }
+    .sig-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: calc(0.5 * var(--u));
+    }
+    .sig-name {
+      font-family: 'Lilita One', cursive;
+      font-size: calc(1.18 * var(--u));
+      color: var(--teal);
+    }
+    .sig-price {
+      font-family: 'Courier Prime', monospace;
+      font-weight: 700;
+      font-size: calc(0.9 * var(--u));
+      color: var(--coral-d);
+    }
+    .sig-desc {
+      font-size: calc(0.8 * var(--u));
+      line-height: 1.32;
+      color: var(--ink);
+    }
+    .sig-btn {
+      align-self: flex-start;
+      background: var(--teal);
+      color: var(--cream);
+      border: 0;
+      border-radius: 999px;
+      padding: calc(0.38 * var(--u)) calc(0.95 * var(--u));
+      font-size: calc(0.82 * var(--u));
+      font-weight: 700;
+      transition: background 0.16s ease, transform 0.16s ease;
+    }
+    .sig-btn:hover {
+      background: var(--teal-d);
+      transform: translateY(-1px);
+    }
+
+    /* Spotlight ring when clicking step buttons */
+    .spotlight {
+      animation: spotPulse 0.9s ease-in-out 2;
+      z-index: 30 !important;
+    }
+    @keyframes spotPulse {
+      0%, 100% { filter: drop-shadow(0 0 0 rgba(242, 118, 106, 0)); }
+      50% { filter: drop-shadow(0 0 calc(1.2 * var(--u)) rgba(242, 118, 106, 0.98)) drop-shadow(0 0 calc(0.45 * var(--u)) #fff8f0); }
+    }
 
     /* Logo block */
     #logo {
@@ -720,6 +960,20 @@
       justify-content: center;
       pointer-events: none;
     }
+    .placed-side-btn {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.18s ease, filter 0.18s ease;
+    }
+    .placed-side-btn:hover {
+      transform: scale(1.04);
+      filter: brightness(1.05) drop-shadow(0 0 calc(0.45 * var(--u)) rgba(255, 248, 240, 0.9));
+    }
     #placed-side.bouncing {
       animation: sideBounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
     }
@@ -801,13 +1055,19 @@
     .step {
       display: inline-flex;
       align-items: center;
-      gap: calc(0.38 * var(--u));
-      padding: calc(0.32 * var(--u)) calc(0.68 * var(--u));
+      gap: calc(0.34 * var(--u));
+      padding: calc(0.3 * var(--u)) calc(0.6 * var(--u));
       border-radius: 999px;
-      font-size: calc(0.82 * var(--u));
+      border: 0;
+      background: transparent;
+      font-size: calc(0.79 * var(--u));
       font-weight: 600;
       color: var(--ink);
-      transition: background 0.22s ease, color 0.22s ease;
+      transition: background 0.22s ease, color 0.22s ease, transform 0.14s ease;
+    }
+    .step:hover {
+      background: rgba(213, 239, 236, 0.65);
+      transform: translateY(-1px);
     }
     .step.current {
       background: var(--teal-l);
@@ -866,21 +1126,37 @@
       opacity: 0.42;
       box-shadow: none;
     }
-    #undo-btn {
+    #undo-btn,
+    #surprise-btn,
+    #clear-btn {
       background: transparent;
       border: 0;
       color: var(--teal-d);
-      font-size: calc(0.86 * var(--u));
+      font-size: calc(0.82 * var(--u));
       font-weight: 600;
       text-decoration: underline;
       text-underline-offset: calc(0.18 * var(--u));
-      padding: calc(0.35 * var(--u)) calc(0.45 * var(--u));
-      transition: opacity 0.18s ease, color 0.18s ease;
+      padding: calc(0.32 * var(--u)) calc(0.38 * var(--u));
+      transition: opacity 0.18s ease, color 0.18s ease, transform 0.14s ease;
     }
-    #undo-btn:disabled {
+    #surprise-btn {
+      text-decoration: none;
+      background: var(--teal-l);
+      border-radius: 999px;
+      padding: calc(0.36 * var(--u)) calc(0.72 * var(--u));
+    }
+    #surprise-btn:hover:not(:disabled) {
+      background: var(--teal);
+      color: var(--cream);
+      transform: translateY(-1px);
+    }
+    #undo-btn:disabled,
+    #clear-btn:disabled,
+    #surprise-btn:disabled {
       opacity: 0.35;
     }
-    #undo-btn:hover:not(:disabled) {
+    #undo-btn:hover:not(:disabled),
+    #clear-btn:hover:not(:disabled) {
       color: var(--coral-d);
     }
 
@@ -1056,19 +1332,26 @@
       background: var(--teal-d);
       transform: translateY(-1px);
     }
-    #back-build-btn {
-      display: block;
-      margin: calc(0.68 * var(--u)) auto 0;
+    .rc-foot-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(0.5 * var(--u));
+      margin-top: calc(0.65 * var(--u));
+    }
+    #back-build-btn,
+    #copy-receipt-btn {
       background: transparent;
       border: 0;
       color: var(--teal-d);
-      font-size: calc(0.8 * var(--u));
+      font-size: calc(0.78 * var(--u));
       font-weight: 600;
       text-decoration: underline;
       text-underline-offset: calc(0.15 * var(--u));
-      padding: calc(0.2 * var(--u)) calc(0.4 * var(--u));
+      padding: calc(0.2 * var(--u)) calc(0.3 * var(--u));
     }
-    #back-build-btn:hover {
+    #back-build-btn:hover,
+    #copy-receipt-btn:hover {
       color: var(--coral-d);
     }
 
@@ -1159,12 +1442,36 @@
       border-color: var(--teal);
       box-shadow: 0 0 0 calc(0.18 * var(--u)) rgba(13, 106, 110, 0.18);
     }
+    .co-tips {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: calc(0.42 * var(--u));
+    }
+    .tip-btn {
+      background: var(--cream);
+      border: calc(0.12 * var(--u)) solid rgba(13, 106, 110, 0.28);
+      border-radius: calc(0.6 * var(--u));
+      padding: calc(0.45 * var(--u)) calc(0.3 * var(--u));
+      font-size: calc(0.84 * var(--u));
+      font-weight: 700;
+      color: var(--ink);
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .tip-btn.active {
+      background: var(--teal);
+      border-color: var(--teal-d);
+      color: var(--cream);
+    }
+    .tip-btn:hover:not(.active) {
+      border-color: var(--teal);
+      background: var(--teal-l);
+    }
     .co-err {
       min-height: calc(1.1 * var(--u));
       font-size: calc(0.82 * var(--u));
       font-weight: 600;
       color: #b83227;
-      margin-bottom: calc(0.5 * var(--u));
+      margin-bottom: calc(0.4 * var(--u));
     }
     .co-total {
       display: flex;
@@ -1323,11 +1630,11 @@
   <header id="band">
     <div class="band-inner">
       <nav class="nav-links" aria-label="Main navigation">
-        <a href="#menu" class="nav-link" data-nav="menu">Menu</a>
+        <a href="#menu" class="nav-link" data-nav="menu" aria-expanded="false">Menu</a>
         <a href="#build" class="nav-link active" data-nav="build">Build Your Poke Bowl</a>
-        <a href="#bowls" class="nav-link" data-nav="bowls">Bowls</a>
-        <a href="#sides" class="nav-link" data-nav="sides">Sides</a>
-        <a href="#drinks" class="nav-link" data-nav="drinks">Drinks</a>
+        <a href="#bowls" class="nav-link" data-nav="bowls" aria-expanded="false">Bowls</a>
+        <a href="#sides" class="nav-link" data-nav="sides" aria-expanded="false">Sides</a>
+        <a href="#drinks" class="nav-link" data-nav="drinks" aria-expanded="false">Drinks<span id="drinks-badge" class="nav-badge" aria-label="drinks selected"></span></a>
         <a href="#help" class="nav-link" data-nav="help">Help</a>
       </nav>
       <div class="how-wrap">
@@ -1342,10 +1649,13 @@
             <li><span class="pop-num">2</span><span>Pick up a bottle and drizzle.</span></li>
             <li><span class="pop-num">3</span><span>Drop in a side, top it off, check out.</span></li>
           </ol>
+          <div class="pop-tip">Tip: Click any placed topping or side to remove it, press <strong>Cmd/Ctrl+Z</strong> to Undo, or use <strong>Bowls</strong> &amp; <strong>Surprise</strong> for instant combos.</div>
         </div>
       </div>
     </div>
   </header>
+
+  <div id="nav-popover" data-testid="nav-popover" role="dialog" aria-label="Menu drawer"></div>
 
   <main id="scene">
     <!-- Brand logo -->
@@ -1405,15 +1715,17 @@
     <!-- Bottom step bar -->
     <div id="bar" class="b-el" style="--d:800ms" role="region" aria-label="Bowl progress and actions">
       <div class="steps" id="steps-list">
-        <div class="step current" data-step="0"><span class="step-badge">1</span><span>Choose base</span></div>
-        <div class="step" data-step="1"><span class="step-badge">2</span><span>Add proteins</span></div>
-        <div class="step" data-step="2"><span class="step-badge">3</span><span>Pick toppings</span></div>
-        <div class="step" data-step="3"><span class="step-badge">4</span><span>Select sauce</span></div>
+        <button type="button" class="step current" data-step="0"><span class="step-badge">1</span><span>Choose base</span></button>
+        <button type="button" class="step" data-step="1"><span class="step-badge">2</span><span>Add proteins</span></button>
+        <button type="button" class="step" data-step="2"><span class="step-badge">3</span><span>Pick toppings</span></button>
+        <button type="button" class="step" data-step="3"><span class="step-badge">4</span><span>Select sauce</span></button>
       </div>
       <div class="bar-sep" aria-hidden="true"></div>
       <div id="total-display" data-testid="total">$0.00</div>
       <button type="button" id="top-btn" disabled>Top it off ↗</button>
+      <button type="button" id="surprise-btn" aria-label="Surprise me with a random bowl">🎲 Surprise</button>
       <button type="button" id="undo-btn" disabled>↺ Undo</button>
+      <button type="button" id="clear-btn" disabled>Clear</button>
     </div>
 
     <!-- Printed receipt -->
@@ -1440,7 +1752,10 @@
         </label>
       </div>
       <button type="button" id="checkout-btn">Checkout ↗</button>
-      <button type="button" id="back-build-btn">← Back to building</button>
+      <div class="rc-foot-actions">
+        <button type="button" id="back-build-btn">← Back to building</button>
+        <button type="button" id="copy-receipt-btn">Copy receipt</button>
+      </div>
     </aside>
   </main>
 
@@ -1463,10 +1778,19 @@
             <label for="co-location" id="co-location-label">Pick up at</label>
             <select id="co-location" name="location"></select>
           </div>
+          <div class="co-field">
+            <label>Add a tip</label>
+            <div class="co-tips" role="group" aria-label="Tip percentage">
+              <button type="button" class="tip-btn active" data-tip="0">No tip</button>
+              <button type="button" class="tip-btn" data-tip="10">10%</button>
+              <button type="button" class="tip-btn" data-tip="15">15%</button>
+              <button type="button" class="tip-btn" data-tip="20">20%</button>
+            </div>
+          </div>
           <div class="co-err" id="co-err" role="alert"></div>
           <div class="co-total">
             <span>TOTAL</span>
-            <span id="co-total">$0.00</span>
+            <span id="co-total" data-testid="co-total">$0.00</span>
           </div>
           <button type="submit" id="place-order-btn">Place my order ↗</button>
         </form>
@@ -1687,6 +2011,40 @@
         ],
       };
 
+      const DRINKS = [
+        { id: 'yuzu', name: 'Yuzu Sparkling', price: 3.0, icon: '🍋' },
+        { id: 'matcha', name: 'Matcha Iced Tea', price: 3.5, icon: '🍵' },
+        { id: 'ramune', name: 'Melon Ramune', price: 3.25, icon: '🫧' },
+        { id: 'coconut', name: 'Chilled Coconut Water', price: 3.0, icon: '🥥' },
+      ];
+
+      const SIGNATURE_BOWLS = [
+        {
+          id: 'salmon-crunch',
+          name: 'Classic Salmon Crunch',
+          desc: 'Sushi rice, Salmon, Avocado, Cucumber, Edamame, Spicy mayo & Miso soup.',
+          toppings: ['salmon', 'avocado', 'cucumber', 'edamame'],
+          sauces: ['spicymayo'],
+          sideId: 'miso',
+        },
+        {
+          id: 'tuna-wave',
+          name: 'Tuna Mango Wave',
+          desc: 'Sushi rice, Tuna, Mango, Avocado, Seaweed salad, Ponzu & Prawn crackers.',
+          toppings: ['tuna', 'mango', 'avocado', 'seaweed'],
+          sauces: ['ponzu'],
+          sideId: 'crackers',
+        },
+        {
+          id: 'double-catch',
+          name: 'Double Catch Deluxe',
+          desc: 'Sushi rice, Salmon, Tuna, Avocado, Edamame, Shoyu + Spicy mayo & Gyoza.',
+          toppings: ['salmon', 'tuna', 'avocado', 'edamame'],
+          sauces: ['shoyu', 'spicymayo'],
+          sideId: 'gyoza',
+        },
+      ];
+
       const RICE_ELLIPSE = { cx: 0.5, cy: 0.375, rx: 0.43, ry: 0.31 };
       const MAX_PILES = 8;
 
@@ -1766,21 +2124,88 @@
         };
       }
 
-      function calculateTotal(state, includeDelivery) {
-        let total = 0;
-        if (state.hasRice) total += 8.0;
+      function calculateTotal(state, includeDelivery, tipPct = 0) {
+        let subtotal = 0;
+        if (state.hasRice) subtotal += 8.0;
         for (const pile of state.piles) {
           const ing = INGREDIENTS.find((item) => item.id === pile.id);
-          if (ing) total += ing.price;
+          if (ing) subtotal += ing.price;
         }
         if (state.sideId) {
           const side = SIDES.find((item) => item.id === state.sideId);
-          if (side) total += side.price;
+          if (side) subtotal += side.price;
         }
+        if (state.drinks) {
+          for (const [did, qty] of Object.entries(state.drinks)) {
+            if (!qty) continue;
+            const dr = DRINKS.find((d) => d.id === did);
+            if (dr) subtotal += dr.price * qty;
+          }
+        }
+        let total = subtotal;
         if (includeDelivery && state.deliveryMode === 'delivery') {
           total += 4.0;
         }
+        if (tipPct > 0) {
+          total += subtotal * (tipPct / 100);
+        }
         return Math.round(total * 100) / 100;
+      }
+
+      function buildAutoSauceStroke(sauceId, phase = 0) {
+        const bt = BOTTLES.find((b) => b.id === sauceId);
+        if (!bt) return null;
+        const points = [];
+        const steps = 16;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = RICE_ELLIPSE.cx + (t - 0.5) * 1.15 * RICE_ELLIPSE.rx;
+          const wave = Math.sin(t * Math.PI * 3.2 + phase) * 0.44 * RICE_ELLIPSE.ry;
+          const y = RICE_ELLIPSE.cy + wave + (phase * 0.02);
+          points.push({ x, y });
+        }
+        return { id: bt.id, color: bt.color, points };
+      }
+
+      function generateRandomBowl(rng = Math.random) {
+        const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+        const proteins = INGREDIENTS.filter((i) => i.role === 'protein');
+        const toppings = INGREDIENTS.filter((i) => i.role === 'topping');
+
+        const chosen = [];
+        const p1 = pick(proteins);
+        chosen.push(p1.id);
+        if (rng() > 0.55) {
+          const p2 = proteins.find((p) => p.id !== p1.id);
+          if (p2) chosen.push(p2.id);
+        }
+
+        const shuffledToppings = [...toppings].sort(() => rng() - 0.5);
+        const topCount = 2 + Math.floor(rng() * 2); // 2-3 toppings
+        for (let i = 0; i < topCount; i++) {
+          chosen.push(shuffledToppings[i].id);
+        }
+
+        const placed = [];
+        chosen.forEach((id, idx) => {
+          const angle = (idx / chosen.length) * Math.PI * 2 + rng() * 0.5;
+          const rad = 0.35 + rng() * 0.2;
+          const tx = RICE_ELLIPSE.cx + Math.cos(angle) * RICE_ELLIPSE.rx * rad;
+          const ty = RICE_ELLIPSE.cy + Math.sin(angle) * RICE_ELLIPSE.ry * rad;
+          const pos = placeToppingInRice(tx, ty, placed);
+          placed.push({ id, nx: pos.nx, ny: pos.ny });
+        });
+
+        const chosenBottle = pick(BOTTLES);
+        const sauce = buildAutoSauceStroke(chosenBottle.id, rng() * Math.PI);
+        const chosenSide = pick(SIDES);
+
+        return {
+          hasRice: true,
+          piles: placed,
+          sauces: sauce ? [sauce] : [],
+          sideId: chosenSide.id,
+        };
       }
 
       function computeStepStates(state) {
@@ -1811,6 +2236,8 @@
         computeSpriteLayout,
         placeToppingInRice,
         calculateTotal,
+        buildAutoSauceStroke,
+        generateRandomBowl,
         computeStepStates,
         isInsideRiceEllipse,
       };
@@ -1840,12 +2267,15 @@
       const toastEl = $('#toast');
       const totalDisplay = $('#total-display');
       const topBtn = $('#top-btn');
+      const surpriseBtn = $('#surprise-btn');
       const undoBtn = $('#undo-btn');
+      const clearBtn = $('#clear-btn');
       const receiptEl = $('#receipt');
       const rcLinesEl = $('#rc-lines');
       const rcTotalEl = $('#rc-total');
       const checkoutBtn = $('#checkout-btn');
       const backBuildBtn = $('#back-build-btn');
+      const copyReceiptBtn = $('#copy-receipt-btn');
       const checkoutOverlay = $('#checkout-overlay');
       const checkoutCard = $('#checkout-card');
       const closeCheckoutBtn = $('#close-checkout');
@@ -1856,24 +2286,31 @@
       const coLocSelect = $('#co-location');
       const coErr = $('#co-err');
       const coTotalEl = $('#co-total');
+      const orderNumEl = $('.order-num');
       const orderDetailEl = $('#order-detail');
       const anotherBtn = $('#another-btn');
       const howBtn = $('#how-btn');
       const howPopover = $('#how-popover');
+      const navPopover = $('#nav-popover');
+      const drinksBadge = $('#drinks-badge');
       const heldEl = $('#held');
       const heldInner = $('#held-inner');
       const gloveEl = $('#glove');
 
       let pileUid = 1;
+      let orderCounter = 2481;
+      let activeNavDrawer = null; // 'menu' | 'bowls' | 'sides' | 'drinks' | null
       let state = {
         opened: false,
         hasRice: false,
         piles: [], // { uid, id, nx, ny }
         sauces: [], // { id, color, points: [{x, y}] }
         sideId: null,
+        drinks: {}, // { drinkId: qty }
         topped: false,
         receiptOpen: false,
         deliveryMode: 'pickup',
+        tipPct: 0,
         checkoutOpen: false,
         confirmed: false,
       };
@@ -2121,6 +2558,7 @@
             points: s.points.map((pt) => ({ ...pt })),
           })),
           sideId: state.sideId,
+          drinks: { ...state.drinks },
           topped: state.topped,
           receiptOpen: state.receiptOpen,
           deliveryMode: state.deliveryMode,
@@ -2139,6 +2577,21 @@
         else if (state.checkoutOpen) document.body.dataset.state = 'checkout';
         else if (state.receiptOpen) document.body.dataset.state = 'receipt';
         else document.body.dataset.state = 'building';
+      }
+
+      function removePlacedSide() {
+        if (!state.sideId || state.receiptOpen) return;
+        const side = SIDES.find((s) => s.id === state.sideId);
+        const btn = placedSideEl.querySelector('.placed-side-btn');
+        const rect = btn ? btn.getBoundingClientRect() : placedSideEl.getBoundingClientRect();
+        const shelfEl = sideEls.get(state.sideId);
+        pushHistory();
+        state.sideId = null;
+        renderUI();
+        if (side && shelfEl) {
+          flyBack('sd', side.box, rect, shelfEl, 0, 0);
+          showToast(`${side.name} removed.`);
+        }
       }
 
       function renderUI(animateNewPileUid = null, animateSideBounce = false) {
@@ -2171,10 +2624,20 @@
             placedSideEl.innerHTML = '';
             placedSideEl.dataset.sideId = state.sideId;
             if (side) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'placed-side-btn';
+              btn.setAttribute('aria-label', `Remove ${side.name}`);
               const spr = createSpriteEl('sd', side.box, rightComp.w * 0.92, rightComp.h * 0.92, 'u').el;
               spr.style.marginLeft = '0';
               spr.style.marginTop = '0';
-              placedSideEl.appendChild(spr);
+              btn.appendChild(spr);
+              btn.addEventListener('click', (e) => {
+                if (held || state.receiptOpen) return;
+                e.stopPropagation();
+                removePlacedSide();
+              });
+              placedSideEl.appendChild(btn);
               if (animateSideBounce) {
                 placedSideEl.classList.remove('bouncing');
                 void placedSideEl.offsetWidth;
@@ -2200,7 +2663,7 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'pile-btn';
-          if (animateNewPileUid === pile.uid) btn.classList.add('dropping');
+          if (animateNewPileUid === pile.uid || animateNewPileUid === 'ALL') btn.classList.add('dropping');
           btn.dataset.uid = String(pile.uid);
           btn.dataset.id = pile.id;
           btn.setAttribute('aria-label', `Remove ${ing.name}`);
@@ -2232,6 +2695,11 @@
           garnishLayer.innerHTML = '';
         }
 
+        // Drinks nav badge
+        const drinkCount = Object.values(state.drinks).reduce((sum, q) => sum + (q || 0), 0);
+        drinksBadge.textContent = String(drinkCount);
+        drinksBadge.classList.toggle('show', drinkCount > 0);
+
         // Step bar indicators
         const stepInfo = computeStepStates(state);
         $$('#steps-list .step').forEach((el, idx) => {
@@ -2243,10 +2711,18 @@
         });
 
         // Total & buttons
-        const baseTotal = calculateTotal(state, false);
+        const baseTotal = calculateTotal(state, false, 0);
         animateMoney(totalDisplay, baseTotal);
         topBtn.disabled = !stepInfo.canTopOff || state.receiptOpen;
+        surpriseBtn.disabled = state.receiptOpen;
         undoBtn.disabled = history.length === 0;
+        const hasAnything = state.hasRice || state.piles.length > 0 || state.sauces.length > 0 || Boolean(state.sideId) || drinkCount > 0;
+        clearBtn.disabled = !hasAnything || state.receiptOpen;
+
+        // Refresh open nav drawer content so counts/states stay live
+        if (activeNavDrawer) {
+          renderNavPopover(activeNavDrawer);
+        }
 
         // Receipt state
         receiptEl.classList.toggle('show', state.receiptOpen);
@@ -2733,6 +3209,8 @@
         if (e.key === 'Escape') {
           if (held) {
             cancelHeld();
+          } else if (activeNavDrawer) {
+            closeNavPopover();
           } else if (howPopover.classList.contains('open')) {
             toggleHowPopover(false);
           } else if (state.checkoutOpen && !state.confirmed) {
@@ -2794,24 +3272,399 @@
       closedBoxBtn.addEventListener('click', () => openBuilder(false));
       openCta.addEventListener('click', () => openBuilder(false));
 
+      // ============================================================
+      // 12A. QUICK-ADD, SIGNATURE BOWLS, SURPRISE, CLEAR & SPOTLIGHTS
+      // ============================================================
+      function ensureBuilderReady() {
+        if (!state.opened) {
+          openBuilder(true);
+          document.body.classList.add('ready');
+        }
+        if (state.receiptOpen) {
+          clearTimeout(receiptTimer);
+          receiptLineTimers.forEach(clearTimeout);
+          receiptLineTimers = [];
+          state.topped = false;
+          state.receiptOpen = false;
+          garnishLayer.innerHTML = '';
+        }
+      }
+
+      function spotlightElements(els) {
+        els.forEach((el) => {
+          if (!el) return;
+          el.classList.remove('spotlight');
+          void el.offsetWidth;
+          el.classList.add('spotlight');
+        });
+      }
+
+      function quickAddIngredient(ingId) {
+        ensureBuilderReady();
+        const ing = INGREDIENTS.find((i) => i.id === ingId);
+        if (!ing) return;
+
+        if (ing.id === 'rice') {
+          if (!state.hasRice) {
+            pushHistory();
+            state.hasRice = true;
+            bowlEl.classList.remove('squash');
+            void bowlEl.offsetWidth;
+            bowlEl.classList.add('squash');
+            showToast('Sushi rice added.');
+            renderUI();
+          } else {
+            showToast('Sushi rice already in!');
+          }
+          return;
+        }
+
+        if (!state.hasRice) {
+          pushHistory();
+          state.hasRice = true;
+          bowlEl.classList.remove('squash');
+          void bowlEl.offsetWidth;
+          bowlEl.classList.add('squash');
+        } else {
+          pushHistory();
+        }
+
+        if (state.piles.length >= MAX_PILES) {
+          showToast('Bowl is full! Click a topping to remove.');
+          return;
+        }
+
+        const angle = state.piles.length * 2.399963;
+        const rad = Math.min(0.55, 0.25 + state.piles.length * 0.06);
+        const tx = RICE_ELLIPSE.cx + Math.cos(angle) * RICE_ELLIPSE.rx * rad;
+        const ty = RICE_ELLIPSE.cy + Math.sin(angle) * RICE_ELLIPSE.ry * rad;
+        const pos = placeToppingInRice(tx, ty, state.piles);
+        const newUid = pileUid++;
+        state.piles.push({ uid: newUid, id: ing.id, nx: pos.nx, ny: pos.ny });
+        showToast(`${ing.name} added.`);
+        renderUI(newUid);
+      }
+
+      function quickAddSauce(sauceId) {
+        ensureBuilderReady();
+        const bt = BOTTLES.find((b) => b.id === sauceId);
+        if (!bt) return;
+        if (!state.hasRice) {
+          showToast('Start with sushi rice!');
+          return;
+        }
+        const stroke = buildAutoSauceStroke(sauceId, state.sauces.length * 1.15);
+        if (!stroke) return;
+        pushHistory();
+        state.sauces.push(stroke);
+        showToast(`${bt.name} on top.`);
+        renderUI();
+      }
+
+      function quickToggleSide(sideId) {
+        ensureBuilderReady();
+        const side = SIDES.find((s) => s.id === sideId);
+        if (!side) return;
+        if (state.sideId === sideId) {
+          removePlacedSide();
+          return;
+        }
+        pushHistory();
+        state.sideId = sideId;
+        showToast(`${side.name} on the side.`);
+        renderUI(null, true);
+      }
+
+      function adjustDrink(drinkId, delta) {
+        const dr = DRINKS.find((d) => d.id === drinkId);
+        if (!dr) return;
+        const cur = state.drinks[drinkId] || 0;
+        const next = Math.max(0, Math.min(9, cur + delta));
+        if (next === cur) return;
+        pushHistory();
+        if (next === 0) delete state.drinks[drinkId];
+        else state.drinks[drinkId] = next;
+        showToast(delta > 0 ? `${dr.name} added.` : `${dr.name} removed.`);
+        renderUI();
+      }
+
+      function applySignatureBowl(sigId) {
+        const sig = SIGNATURE_BOWLS.find((s) => s.id === sigId);
+        if (!sig) return;
+        ensureBuilderReady();
+        closeNavPopover();
+        pushHistory();
+
+        const placed = [];
+        sig.toppings.forEach((id, idx) => {
+          const angle = (idx / sig.toppings.length) * Math.PI * 2 + 0.45;
+          const tx = RICE_ELLIPSE.cx + Math.cos(angle) * RICE_ELLIPSE.rx * 0.42;
+          const ty = RICE_ELLIPSE.cy + Math.sin(angle) * RICE_ELLIPSE.ry * 0.42;
+          const pos = placeToppingInRice(tx, ty, placed);
+          placed.push({ uid: pileUid++, id, nx: pos.nx, ny: pos.ny });
+        });
+
+        state.hasRice = true;
+        state.piles = placed;
+        state.sauces = sig.sauces.map((sid, i) => buildAutoSauceStroke(sid, i * 1.4)).filter(Boolean);
+        state.sideId = sig.sideId;
+        state.topped = false;
+        state.receiptOpen = false;
+        garnishLayer.innerHTML = '';
+
+        bowlEl.classList.remove('squash');
+        void bowlEl.offsetWidth;
+        bowlEl.classList.add('squash');
+        renderUI('ALL', true);
+        showToast(`${sig.name} built!`);
+      }
+
+      function applySurpriseBowl() {
+        ensureBuilderReady();
+        closeNavPopover();
+        pushHistory();
+
+        const rnd = generateRandomBowl(Math.random);
+        state.hasRice = true;
+        state.piles = rnd.piles.map((p) => ({ uid: pileUid++, ...p }));
+        state.sauces = rnd.sauces;
+        state.sideId = rnd.sideId;
+        state.topped = false;
+        state.receiptOpen = false;
+        garnishLayer.innerHTML = '';
+
+        bowlEl.classList.remove('squash');
+        void bowlEl.offsetWidth;
+        bowlEl.classList.add('squash');
+        renderUI('ALL', true);
+        showToast('Chef surprise bowl ready!');
+      }
+
+      function clearCurrentBowl() {
+        if (state.receiptOpen) return;
+        pushHistory();
+        state.hasRice = false;
+        state.piles = [];
+        state.sauces = [];
+        state.sideId = null;
+        state.drinks = {};
+        state.topped = false;
+        garnishLayer.innerHTML = '';
+        renderUI();
+        showToast('Bowl cleared.');
+      }
+
+      // Clickable bottom step pills -> spotlight matching counter items
+      $$('#steps-list .step').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!state.opened || state.receiptOpen) return;
+          const step = Number(btn.dataset.step);
+          if (step === 0) {
+            spotlightElements([panEls.get('rice')]);
+            showToast(state.hasRice ? 'Sushi rice is ready in your bowl!' : 'Grab Sushi rice to start your base.');
+          } else if (step === 1) {
+            spotlightElements([panEls.get('salmon'), panEls.get('tuna')]);
+            showToast('Grab Salmon or Tuna for protein.');
+          } else if (step === 2) {
+            spotlightElements(['avocado', 'edamame', 'cucumber', 'mango', 'seaweed'].map((id) => panEls.get(id)));
+            showToast('Drop fresh toppings anywhere on the rice.');
+          } else if (step === 3) {
+            spotlightElements(BOTTLES.map((b) => bottleEls.get(b.id)));
+            showToast('Pick up a squeeze bottle and drizzle!');
+          }
+        });
+      });
+
+      surpriseBtn.addEventListener('click', applySurpriseBowl);
+      clearBtn.addEventListener('click', clearCurrentBowl);
+
+      // ============================================================
+      // 12B. INTERACTIVE NAV POPOVERS (MENU / BOWLS / SIDES / DRINKS)
+      // ============================================================
+      function closeNavPopover() {
+        activeNavDrawer = null;
+        navPopover.classList.remove('open');
+        $$('.nav-link').forEach((l) => {
+          l.classList.toggle('active', l.dataset.nav === 'build');
+          if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', 'false');
+        });
+      }
+
+      function openNavPopover(tab) {
+        if (activeNavDrawer === tab) {
+          closeNavPopover();
+          return;
+        }
+        toggleHowPopover(false);
+        activeNavDrawer = tab;
+        renderNavPopover(tab);
+        navPopover.classList.add('open');
+        $$('.nav-link').forEach((l) => {
+          l.classList.toggle('active', l.dataset.nav === tab);
+          if (l.hasAttribute('aria-expanded')) {
+            l.setAttribute('aria-expanded', String(l.dataset.nav === tab));
+          }
+        });
+      }
+
+      function renderNavPopover(tab) {
+        const titles = {
+          menu: 'Full Menu',
+          bowls: 'Signature Bowls',
+          sides: 'Sides & Snacks',
+          drinks: 'Cold Drinks',
+        };
+        let bodyHtml = '';
+
+        if (tab === 'bowls') {
+          bodyHtml = `<div class="np-list">` + SIGNATURE_BOWLS.map((sig) => {
+            const tempTotal = calculateTotal({
+              hasRice: true,
+              piles: sig.toppings.map((id) => ({ id })),
+              sideId: sig.sideId,
+              drinks: {},
+            }, false);
+            return `
+              <div class="sig-card">
+                <div class="sig-top">
+                  <span class="sig-name">${sig.name}</span>
+                  <span class="sig-price">$${tempTotal.toFixed(2)}</span>
+                </div>
+                <div class="sig-desc">${sig.desc}</div>
+                <button type="button" class="sig-btn" data-sig="${sig.id}">Build this bowl ↗</button>
+              </div>
+            `;
+          }).join('') + `</div>`;
+        } else if (tab === 'sides') {
+          bodyHtml = `<div class="np-list">` + SIDES.map((sd) => {
+            const isSel = state.sideId === sd.id;
+            return `
+              <div class="np-row">
+                <div class="np-info">
+                  <span class="np-name">${sd.name}</span>
+                  <span class="np-price">$${sd.price.toFixed(2)}</span>
+                </div>
+                <button type="button" class="np-action-btn ${isSel ? 'coral' : ''}" data-quick-side="${sd.id}">
+                  ${isSel ? 'Remove' : '+ Add to box'}
+                </button>
+              </div>
+            `;
+          }).join('') + `</div>`;
+        } else if (tab === 'drinks') {
+          bodyHtml = `<div class="np-list">` + DRINKS.map((dr) => {
+            const qty = state.drinks[dr.id] || 0;
+            return `
+              <div class="np-row">
+                <div class="np-info">
+                  <span class="np-ico" aria-hidden="true">${dr.icon}</span>
+                  <span class="np-name">${dr.name}</span>
+                  <span class="np-price">$${dr.price.toFixed(2)}</span>
+                </div>
+                <div class="np-qty-wrap">
+                  ${qty > 0 ? `<button type="button" class="np-qty-btn" data-drink-dec="${dr.id}" aria-label="Remove one ${dr.name}">−</button><span class="np-qty-val">${qty}</span>` : ''}
+                  <button type="button" class="np-qty-btn" data-drink-inc="${dr.id}" aria-label="Add one ${dr.name}">+</button>
+                </div>
+              </div>
+            `;
+          }).join('') + `</div>`;
+        } else if (tab === 'menu') {
+          const ingRows = INGREDIENTS.map((ing) => {
+            const count = ing.id === 'rice' ? (state.hasRice ? 1 : 0) : state.piles.filter((p) => p.id === ing.id).length;
+            return `
+              <div class="np-row">
+                <div class="np-info">
+                  <span class="np-ico" aria-hidden="true">${ing.icon}</span>
+                  <span class="np-name">${ing.name}</span>
+                  <span class="np-price">${ing.priceLabel}</span>
+                </div>
+                <button type="button" class="np-action-btn ${count > 0 ? 'coral' : ''}" data-quick-ing="${ing.id}">
+                  ${count > 0 ? `+ Add (${count})` : '+ Add'}
+                </button>
+              </div>
+            `;
+          }).join('');
+          const sauceRows = BOTTLES.map((bt) => `
+            <div class="np-row">
+              <div class="np-info">
+                <span class="np-name">${bt.name}</span>
+                <span class="np-price">ON US</span>
+              </div>
+              <button type="button" class="np-action-btn" data-quick-sauce="${bt.id}">+ Drizzle</button>
+            </div>
+          `).join('');
+          bodyHtml = `
+            <div class="np-sec">
+              <div class="np-sec-title">Base, Proteins &amp; Toppings</div>
+              <div class="np-list">${ingRows}</div>
+            </div>
+            <div class="np-sec">
+              <div class="np-sec-title">House Sauces</div>
+              <div class="np-list">${sauceRows}</div>
+            </div>
+          `;
+        }
+
+        navPopover.innerHTML = `
+          <div class="np-head">
+            <h3>${titles[tab] || 'Menu'}</h3>
+            <button type="button" class="np-close" id="np-close-btn" aria-label="Close panel">×</button>
+          </div>
+          ${bodyHtml}
+        `;
+
+        const closeBtn = navPopover.querySelector('#np-close-btn');
+        if (closeBtn) closeBtn.addEventListener('click', closeNavPopover);
+
+        navPopover.querySelectorAll('[data-sig]').forEach((b) => {
+          b.addEventListener('click', () => applySignatureBowl(b.dataset.sig));
+        });
+        navPopover.querySelectorAll('[data-quick-ing]').forEach((b) => {
+          b.addEventListener('click', () => quickAddIngredient(b.dataset.quickIng));
+        });
+        navPopover.querySelectorAll('[data-quick-sauce]').forEach((b) => {
+          b.addEventListener('click', () => quickAddSauce(b.dataset.quickSauce));
+        });
+        navPopover.querySelectorAll('[data-quick-side]').forEach((b) => {
+          b.addEventListener('click', () => quickToggleSide(b.dataset.quickSide));
+        });
+        navPopover.querySelectorAll('[data-drink-inc]').forEach((b) => {
+          b.addEventListener('click', () => adjustDrink(b.dataset.drinkInc, 1));
+        });
+        navPopover.querySelectorAll('[data-drink-dec]').forEach((b) => {
+          b.addEventListener('click', () => adjustDrink(b.dataset.drinkDec, -1));
+        });
+      }
+
       // Top nav links
       $$('.nav-link').forEach((link) => {
         link.addEventListener('click', (e) => {
           e.preventDefault();
+          e.stopPropagation();
           const nav = link.dataset.nav;
           if (nav === 'help') {
+            closeNavPopover();
             toggleHowPopover();
             return;
           }
-          if (!state.opened) openBuilder(false);
-          if (nav === 'sides') showToast('Drag a side into the right spot.');
-          else if (nav === 'drinks') showToast('Cold drinks coming soon!');
-          else if (nav === 'menu' || nav === 'bowls') showToast('Pick your favorites to build a bowl!');
+          if (nav === 'build') {
+            closeNavPopover();
+            toggleHowPopover(false);
+            ensureBuilderReady();
+            renderUI();
+            showToast('Build your bowl!');
+            return;
+          }
+          if (nav === 'sides') {
+            if (!state.opened) openBuilder(true);
+            spotlightElements(SIDES.map((s) => sideEls.get(s.id)));
+          }
+          openNavPopover(nav);
         });
       });
 
       function toggleHowPopover(force) {
         const next = typeof force === 'boolean' ? force : !howPopover.classList.contains('open');
+        if (next) closeNavPopover();
         howPopover.classList.toggle('open', next);
         howBtn.setAttribute('aria-expanded', String(next));
       }
@@ -2820,9 +3673,15 @@
         e.stopPropagation();
         toggleHowPopover();
       });
+      navPopover.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
       document.addEventListener('click', (e) => {
         if (howPopover.classList.contains('open') && !e.target.closest('.how-wrap')) {
           toggleHowPopover(false);
+        }
+        if (activeNavDrawer && !e.target.closest('#nav-popover') && !e.target.closest('.nav-link')) {
+          closeNavPopover();
         }
       });
 
@@ -2839,6 +3698,7 @@
         state.piles = prev.piles;
         state.sauces = prev.sauces;
         state.sideId = prev.sideId;
+        state.drinks = prev.drinks || {};
         state.topped = prev.topped;
         state.receiptOpen = prev.receiptOpen;
         state.deliveryMode = prev.deliveryMode;
@@ -2898,10 +3758,36 @@
           const sd = SIDES.find((s) => s.id === state.sideId);
           if (sd) lines.push({ label: sd.name, price: `$${sd.price.toFixed(2)}`, sauce: false });
         }
+        Object.entries(state.drinks).forEach(([did, qty]) => {
+          if (!qty) return;
+          const dr = DRINKS.find((d) => d.id === did);
+          if (dr) {
+            const label = qty > 1 ? `${dr.name} ×${qty}` : dr.name;
+            lines.push({ label, price: `$${(dr.price * qty).toFixed(2)}`, sauce: false });
+          }
+        });
+        if (state.deliveryMode === 'delivery') {
+          lines.push({ label: 'Delivery fee', price: '$4.00', sauce: false, delivery: true });
+        }
         return lines;
       }
 
+      function syncReceiptDeliveryLine() {
+        const existing = rcLinesEl.querySelector('.rc-delivery-line');
+        if (state.deliveryMode === 'delivery') {
+          if (!existing) {
+            const li = document.createElement('li');
+            li.className = 'rc-line in rc-delivery-line';
+            li.innerHTML = `<span>Delivery fee</span><span class="rc-p">$4.00</span>`;
+            rcLinesEl.appendChild(li);
+          }
+        } else if (existing) {
+          existing.remove();
+        }
+      }
+
       function showReceipt() {
+        closeNavPopover();
         receiptLineTimers.forEach(clearTimeout);
         receiptLineTimers = [];
         rcLinesEl.innerHTML = '';
@@ -2909,7 +3795,7 @@
         const lines = buildReceiptLines();
         lines.forEach((line, idx) => {
           const li = document.createElement('li');
-          li.className = 'rc-line' + (line.sauce ? ' sauce' : '');
+          li.className = 'rc-line' + (line.sauce ? ' sauce' : '') + (line.delivery ? ' rc-delivery-line' : '');
           li.innerHTML = `<span>${line.label}</span><span class="rc-p">${line.price}</span>`;
           rcLinesEl.appendChild(li);
 
@@ -2923,12 +3809,13 @@
         renderUI();
         totalAnims.set(rcTotalEl, { current: 0, raf: 0 });
         rcTotalEl.textContent = '$0.00';
-        animateMoney(rcTotalEl, calculateTotal(state, true));
+        animateMoney(rcTotalEl, calculateTotal(state, true, 0));
       }
 
       topBtn.addEventListener('click', () => {
         if (topBtn.disabled) return;
         if (held) cancelHeld();
+        closeNavPopover();
         pushHistory();
         state.topped = true;
         spawnGarnishRain();
@@ -2946,8 +3833,26 @@
         radio.addEventListener('change', () => {
           if (!radio.checked) return;
           state.deliveryMode = radio.value;
-          animateMoney(rcTotalEl, calculateTotal(state, true));
+          syncReceiptDeliveryLine();
+          animateMoney(rcTotalEl, calculateTotal(state, true, 0));
         });
+      });
+
+      // Copy receipt text
+      copyReceiptBtn.addEventListener('click', () => {
+        const lines = buildReceiptLines();
+        const total = calculateTotal(state, true, 0).toFixed(2);
+        const text = [
+          'POKE PAL — ONE VERY GOOD BOWL',
+          '------------------------------',
+          ...lines.map((l) => `${l.label.padEnd(22, ' ')} ${l.price}`),
+          '------------------------------',
+          `TOTAL                  $${total}`,
+        ].join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
+        showToast('Receipt copied!');
       });
 
       // Back to building
@@ -2975,13 +3880,29 @@
         });
       }
 
+      function updateCheckoutTotal() {
+        const total = calculateTotal(state, true, state.tipPct);
+        coTotalEl.textContent = '$' + total.toFixed(2);
+      }
+
+      $$('.tip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.tipPct = Number(btn.dataset.tip) || 0;
+          $$('.tip-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          updateCheckoutTotal();
+        });
+      });
+
       function openCheckout() {
+        closeNavPopover();
         state.checkoutOpen = true;
         state.confirmed = false;
+        state.tipPct = 0;
+        $$('.tip-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.tip) === 0));
         checkoutCard.classList.remove('confirmed');
         coErr.textContent = '';
         populateLocationSelect();
-        coTotalEl.textContent = '$' + calculateTotal(state, true).toFixed(2);
+        updateCheckoutTotal();
         checkoutOverlay.classList.add('show');
         syncBodyState();
         setTimeout(() => coNameInput.focus(), 120);
@@ -3027,10 +3948,12 @@
         }
         coErr.textContent = '';
         state.confirmed = true;
+        orderNumEl.textContent = `Order #PP-${orderCounter++}`;
         checkoutCard.classList.add('confirmed');
         const modeText = state.deliveryMode === 'delivery' ? 'Delivering to' : 'Ready for pick up at';
-        const finalTotal = calculateTotal(state, true).toFixed(2);
-        orderDetailEl.innerHTML = `Thanks, ${name.replace(/</g, '&lt;')}!<br />${modeText} ${coLocSelect.value.replace(/</g, '&lt;')} &middot; <strong>$${finalTotal}</strong>`;
+        const finalTotal = calculateTotal(state, true, state.tipPct).toFixed(2);
+        const tipNote = state.tipPct > 0 ? ` (incl. ${state.tipPct}% tip)` : '';
+        orderDetailEl.innerHTML = `Thanks, ${name.replace(/</g, '&lt;')}!<br />${modeText} ${coLocSelect.value.replace(/</g, '&lt;')} &middot; <strong>$${finalTotal}</strong>${tipNote}`;
         syncBodyState();
       });
 
@@ -3038,6 +3961,7 @@
         clearTimeout(receiptTimer);
         receiptLineTimers.forEach(clearTimeout);
         receiptLineTimers = [];
+        closeNavPopover();
         if (held) clearHeldVisual();
         bottleEls.forEach((btn) => btn.classList.remove('picked'));
 
@@ -3048,9 +3972,11 @@
           piles: [],
           sauces: [],
           sideId: null,
+          drinks: {},
           topped: false,
           receiptOpen: false,
           deliveryMode: 'pickup',
+          tipPct: 0,
           checkoutOpen: false,
           confirmed: false,
         };
