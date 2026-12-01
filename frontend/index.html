@@ -1860,23 +1860,18 @@
       // ============================================================
       // 1. EXACT ASSETS & SPRITE METADATA
       // ============================================================
-      const CDN = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/';
-      const H = (file, w) =>
-        'https://images.higgs.ai/?default=1&output=webp&url=' +
-        encodeURIComponent(CDN + file) +
-        '&w=' +
-        w +
-        '&q=86';
-
+      // Las imágenes se sirven a través del backend (/api/assets/<clave>),
+      // así la URL privada del CDN no queda expuesta en el navegador.
+      const API = '/api';
       const SHEETS = {
-        bg: H('hf_20261114_042539_bee90308-05ef-4b87-a91f-6b86c7e02f94.png', 2400),
-        tr: H('hf_20261114_042539_ad6880ac-f262-4716-90ed-24c287232feb.png', 1500),
-        pl: H('hf_20261114_042538_7987a8aa-885b-4db2-a664-50e7ee9fb13f.png', 1500),
-        bw: H('hf_20261114_042538_efc215bc-128e-481e-a1e2-3d026dd6ab81.png', 1500),
-        bt: H('hf_20261114_042538_a703fa03-9bb4-49d9-be23-1bde093c65c4.png', 1500),
-        sd: H('hf_20261114_042538_c8c2be5c-8263-42df-b8b8-08a5f89d3532.png', 1500),
-        bxo: H('hf_20261114_042538_bdab28e0-83c2-48fc-8f65-12d376fddcaf.png', 1500),
-        bxc: H('hf_20261114_042539_7e258e75-50d8-422c-8395-8506fa6fa210.png', 1500),
+        bg: `${API}/assets/bg`,
+        tr: `${API}/assets/tr`,
+        pl: `${API}/assets/pl`,
+        bw: `${API}/assets/bw`,
+        bt: `${API}/assets/bt`,
+        sd: `${API}/assets/sd`,
+        bxo: `${API}/assets/bxo`,
+        bxc: `${API}/assets/bxc`,
       };
 
       const SHEET_W = 2048;
@@ -2298,7 +2293,6 @@
       const gloveEl = $('#glove');
 
       let pileUid = 1;
-      let orderCounter = 2481;
       let activeNavDrawer = null; // 'menu' | 'bowls' | 'sides' | 'drinks' | null
       let state = {
         opened: false,
@@ -3932,8 +3926,11 @@
         if (coErr.textContent) coErr.textContent = '';
       });
 
-      coForm.addEventListener('submit', (e) => {
+      const placeOrderBtn = $('#place-order-btn');
+
+      coForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (placeOrderBtn.disabled) return;
         const name = coNameInput.value.trim();
         const phone = coPhoneInput.value.trim();
         if (!name) {
@@ -3947,13 +3944,47 @@
           return;
         }
         coErr.textContent = '';
+
+        // El backend valida el pedido y recalcula el total con sus propios precios.
+        let order;
+        placeOrderBtn.disabled = true;
+        try {
+          const res = await fetch(`${API}/orders`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name,
+              phone,
+              deliveryMode: state.deliveryMode,
+              location: coLocSelect.value,
+              tipPct: state.tipPct,
+              hasRice: state.hasRice,
+              piles: state.piles.map((p) => p.id),
+              sauces: state.sauces.map((s) => s.id),
+              sideId: state.sideId,
+              drinks: state.drinks,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            coErr.textContent = data.error || 'Could not place the order. Please try again.';
+            return;
+          }
+          order = data;
+        } catch {
+          coErr.textContent = 'Connection error. Please try again.';
+          return;
+        } finally {
+          placeOrderBtn.disabled = false;
+        }
+
         state.confirmed = true;
-        orderNumEl.textContent = `Order #PP-${orderCounter++}`;
+        orderNumEl.textContent = `Order #${order.orderNumber}`;
         checkoutCard.classList.add('confirmed');
-        const modeText = state.deliveryMode === 'delivery' ? 'Delivering to' : 'Ready for pick up at';
-        const finalTotal = calculateTotal(state, true, state.tipPct).toFixed(2);
-        const tipNote = state.tipPct > 0 ? ` (incl. ${state.tipPct}% tip)` : '';
-        orderDetailEl.innerHTML = `Thanks, ${name.replace(/</g, '&lt;')}!<br />${modeText} ${coLocSelect.value.replace(/</g, '&lt;')} &middot; <strong>$${finalTotal}</strong>${tipNote}`;
+        const modeText = order.deliveryMode === 'delivery' ? 'Delivering to' : 'Ready for pick up at';
+        const finalTotal = Number(order.total).toFixed(2);
+        const tipNote = order.tipPct > 0 ? ` (incl. ${order.tipPct}% tip)` : '';
+        orderDetailEl.innerHTML = `Thanks, ${name.replace(/</g, '&lt;')}!<br />${modeText} ${String(order.location).replace(/</g, '&lt;')} &middot; <strong>$${finalTotal}</strong>${tipNote}`;
         syncBodyState();
       });
 

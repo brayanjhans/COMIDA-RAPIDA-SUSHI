@@ -1,8 +1,11 @@
-node_modules/
+﻿node_modules/
 build/
 dist/
 coverage/
 .DS_Store
 *.log
-.env*
+
+# Variables de entorno: nunca se suben a git
+.env
+.env.*
 !.env.example
