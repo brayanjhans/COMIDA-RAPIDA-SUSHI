@@ -99,6 +99,9 @@ const gloveEl = $('#glove');
 // ------------------------------------------------------------
 let menu = null; // { categories, plates, deliveryFee, locations }
 let idx = null; // índices de indexMenu(menu)
+let zoneMasks = {}; // { plateId: [{x,y,w,h}] } esquina sup. izq. y tamaño, normalizados
+const ZONE_MASK_DIR = '/img/bufe/platos/zonas/';
+const HOT_CATS = new Set(['fondos', 'bases']); // humean al servirse
 let uid = 1;
 let state = freshState(false);
 let history = [];
@@ -195,13 +198,13 @@ const boxMT = openBoxBuilt.layout.mt;
 const leftComp = { x: boxML + (330 - bx0) * kBox, y: boxMT + (223 - by0) * kBox, w: (1249 - 330) * kBox, h: (968 - 223) * kBox };
 const rightComp = { x: boxML + (1274 - bx0) * kBox, y: boxMT + (337 - by0) * kBox, w: (1757 - 1274) * kBox, h: (866 - 337) * kBox };
 Object.assign(rightCompEl.style, { left: U(rightComp.x), top: U(rightComp.y), width: U(rightComp.w), height: U(rightComp.h) });
-Object.assign(potesLayer.style, { left: U(leftComp.x), top: U(leftComp.y), width: U(leftComp.w), height: U(leftComp.h) });
-// Potecitos de crema: en las esquinas del compartimento del plato (fuera del plato)
+Object.assign(potesLayer.style, { left: U(rightComp.x), top: U(rightComp.y), width: U(rightComp.w), height: U(rightComp.h) });
+// Potecitos de crema: una fila pequeña al frente del compartimento de los extras
 const POTE_SLOTS = [
-  { x: 0.1, y: 0.86 },
-  { x: 0.9, y: 0.86 },
-  { x: 0.1, y: 0.2 },
-  { x: 0.9, y: 0.2 },
+  { x: 0.16, y: 0.86 },
+  { x: 0.39, y: 0.86 },
+  { x: 0.62, y: 0.86 },
+  { x: 0.85, y: 0.86 },
 ];
 
 // Cajita extra (imagen propia de un solo compartimento); los extras van sobre su base de papel
@@ -481,40 +484,19 @@ function syncBodyState() {
   document.body.dataset.state = s;
 }
 
-// Montoncitos de comida para una división (posiciones en % del botón de la división).
-// z: división normalizada del plato; aspect: ancho/alto de la imagen del plato.
-function portionClumps(z, aspect, seed) {
-  let t = (Number(seed) || 1) * 9301 + 49297;
-  const rnd = () => ((t = (t * 9301 + 49297) % 233280) / 233280);
-  const zw = z.w; // en unidades del ancho del plato
-  const zh = z.h / aspect; // alto de la división en las mismas unidades
-  const short = Math.min(zw, zh);
-  const long = Math.max(zw, zh);
-  const horizontal = zw >= zh;
-  const ratio = long / short;
-  const n = ratio > 1.35 ? 2 : 1;
-  const d = short * (n > 1 ? 1.32 : 1.45); // diámetro del montón: desborda el hueco
-  const span = Math.max(0, Math.min(long - d * 0.85, d * 0.75)); // muy encimados: se lee como un solo montón
-  const clumps = [];
-  for (let i = 0; i < n; i++) {
-    const off = n === 1 ? 0 : -span / 2 + (span * i) / (n - 1);
-    clumps.push({ off, d, z: 1 + (i % 2) });
+/** Vapor: tres hilos de humo que suben y se desvanecen (desfasados para que no se vean iguales). */
+function steamEl(seed = 0) {
+  const wrap = document.createElement('span');
+  wrap.className = 'steam';
+  wrap.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 3; i++) {
+    const w = document.createElement('i');
+    w.style.left = `${28 + i * 22 + ((Number(seed) * 7 + i * 13) % 9) - 4}%`;
+    w.style.animationDelay = `${(i * 0.9 + (Number(seed) % 5) * 0.37).toFixed(2)}s`;
+    w.style.animationDuration = `${(2.8 + ((Number(seed) + i) % 3) * 0.4).toFixed(2)}s`;
+    wrap.appendChild(w);
   }
-  if (n > 1) clumps.push({ off: 0, d: d * 1.05, z: 4, top: true }); // uno al centro, encima: se ve colmado
-  return clumps.map((c, i) => {
-    const cx = horizontal ? 0.5 + c.off / zw : 0.5;
-    const cy = horizontal ? 0.5 : 0.5 + c.off / zh;
-    return {
-      left: cx * 100,
-      top: (cy - (c.top ? 0.06 : 0)) * 100,
-      w: (c.d / zw) * 100,
-      h: (c.d / zh) * 100,
-      z: c.z,
-      rot: Math.round((rnd() - 0.5) * 28),
-      scale: (0.94 + rnd() * 0.1).toFixed(3),
-      flip: i % 2 === 1,
-    };
-  });
+  return wrap;
 }
 
 function renderPlate(newUid = null) {
@@ -549,40 +531,46 @@ function renderPlate(newUid = null) {
     zonesLayer.appendChild(hint);
   });
 
-  // Porciones servidas: cada división recibe un "montón" de comida que desborda un poco el hueco,
-  // como los ingredientes del Nikkei. Las divisiones alargadas reciben varios montoncitos encimados.
-  const aspect = plateAspect.get(plate.id) || 1;
+  // Porciones servidas: la comida toma la forma real de la división (máscara del plato),
+  // con una base de la misma comida que llena el hueco y la porción encima con volumen.
   [...state.portions]
     .sort((a, b) => plate.zones[a.zone].y - plate.zones[b.zone].y)
     .forEach((p) => {
       const item = idx.items.get(p.itemId);
       const z = plate.zones[p.zone];
       if (!item || !z) return;
+      const m = zoneMasks[plate.id]?.[p.zone];
+      const box = m ? { cx: m.x + m.w / 2, cy: m.y + m.h / 2, w: m.w, h: m.h } : { cx: z.x, cy: z.y, w: z.w, h: z.h };
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `pile-btn portion-btn${newUid === p.uid || newUid === 'ALL' ? ' dropping' : ''}`;
       btn.setAttribute('aria-label', `Devolver ${item.name}`);
       Object.assign(btn.style, {
-        left: `${z.x * 100}%`,
-        top: `${z.y * 100}%`,
-        width: `${z.w * 100}%`,
-        height: `${z.h * 100}%`,
-        zIndex: String(Math.round(z.y * 100)),
+        left: `${box.cx * 100}%`,
+        top: `${box.cy * 100}%`,
+        width: `${box.w * 100}%`,
+        height: `${box.h * 100}%`,
+        zIndex: String(Math.round(box.cy * 100)),
       });
       const src = item.portionImage || item.image;
-      portionClumps(z, aspect, p.uid ?? p.zone).forEach((c) => {
-        const img = imgEl(src, '');
-        img.classList.add('clump');
-        Object.assign(img.style, {
-          left: `${c.left}%`,
-          top: `${c.top}%`,
-          width: `${c.w}%`,
-          height: `${c.h}%`,
-          zIndex: String(c.z),
-          transform: `translate(-50%, -50%) rotate(${c.rot}deg) scale(${c.flip ? -c.scale : c.scale}, ${c.scale})`,
-        });
-        btn.appendChild(img);
-      });
+      const food = document.createElement('div');
+      food.className = 'food';
+      if (m) {
+        const url = `url("${ZONE_MASK_DIR}${plate.id}_${p.zone}.png")`;
+        food.style.webkitMaskImage = url;
+        food.style.maskImage = url;
+      } else {
+        food.classList.add('oval');
+      }
+      const fill = imgEl(src, '');
+      fill.classList.add('food-fill');
+      const top = imgEl(src, item.name);
+      top.classList.add('food-top');
+      const shade = document.createElement('span');
+      shade.className = 'food-shade';
+      food.append(fill, top, shade);
+      btn.appendChild(food);
+      if (HOT_CATS.has(item.categoryId)) btn.appendChild(steamEl(p.uid ?? p.zone));
       btn.addEventListener('click', (e) => {
         if (held || state.receiptOpen) return;
         e.stopPropagation();
@@ -596,6 +584,7 @@ function renderPlate(newUid = null) {
 /** Cremas servidas: cada una en su potecito, en una esquina del compartimento del plato. */
 function renderPotes(newId = null) {
   potesLayer.innerHTML = '';
+  rightCompEl.classList.toggle('has-potes', state.cremas.length > 0);
   state.cremas.slice(0, POTE_SLOTS.length).forEach((c, i) => {
     const item = idx.items.get(c.id);
     if (!item) return;
@@ -603,6 +592,7 @@ function renderPotes(newId = null) {
     const pote = document.createElement('button');
     pote.type = 'button';
     pote.className = `pote${newId === c.id ? ' dropping' : ''}`;
+    pote.dataset.id = c.id;
     pote.style.left = `${slot.x * 100}%`;
     pote.style.top = `${slot.y * 100}%`;
     pote.style.zIndex = String(Math.round(slot.y * 10) + 1);
@@ -917,6 +907,12 @@ function renderHeldVisual() {
   heldInner.style.width = `${w}px`;
   heldInner.style.height = `${h}px`;
   heldInner.appendChild(imgEl(src, ''));
+  if (held.kind === 'crema') {
+    heldInner.style.position = 'relative';
+    const nozzle = document.createElement('span');
+    nozzle.className = 'nozzle';
+    heldInner.appendChild(nozzle);
+  }
   heldEl.classList.add('active');
   positionHeld(pointer.x, pointer.y);
 }
@@ -981,6 +977,11 @@ function clearHeldVisual() {
 }
 
 function cancelHeld() {
+  if (pour) {
+    cancelAnimationFrame(pour.raf);
+    pour.svg.remove();
+    pour = null;
+  }
   if (!held) return;
   const prev = held;
   const rect = heldInner.getBoundingClientRect();
@@ -1019,13 +1020,13 @@ function attemptDrop(x, y) {
   }
 
   if (prev.kind === 'crema') {
+    if (plate && overOpenBox(x, y) && beginPour()) {
+      finishPour(); // sin presionar: se echa un zigzag automático sobre el plato
+      return;
+    }
     const rect = heldInner.getBoundingClientRect();
     clearHeldVisual();
-    if (plate && overOpenBox(x, y)) {
-      addCrema(prev.item);
-    } else {
-      showToast('Suéltala dentro de la caja: va en su potecito.');
-    }
+    if (!plate || !overOpenBox(x, y)) showToast('Llévala sobre el plato y presiona para echar la crema.');
     flyBack(prev.item.image, rect, prev.sourceEl, -130);
     return;
   }
@@ -1080,15 +1081,24 @@ window.addEventListener('pointermove', (e) => {
   positionHeld(e.clientX, e.clientY);
   if (Math.hypot(e.clientX - held.startX, e.clientY - held.startY) > 8) held.moved = true;
   updateHoverGlows(e.clientX, e.clientY);
+  // Arrastrando la botella con el botón presionado: echa crema en cuanto pasa sobre el plato
+  if (held.kind === 'crema' && !held.clickCarry && e.buttons & 1 && !pour?.active && overPlate(e.clientX, e.clientY)) beginPour();
+  if (pour?.active) pourStep();
 });
 
 window.addEventListener('pointerdown', (e) => {
   if (!held || e.button !== 0 || !held.clickCarry) return;
   e.preventDefault();
+  // Con la botella en la mano: presionar sobre el plato = echar crema
+  if (held.kind === 'crema' && overPlate(e.clientX, e.clientY) && beginPour()) return;
   attemptDrop(e.clientX, e.clientY);
 });
 
 window.addEventListener('pointerup', (e) => {
+  if (pour?.active) {
+    finishPour();
+    return;
+  }
   if (!held || held.clickCarry) return;
   if (!held.moved) {
     held.clickCarry = true; // clic para tomar, clic para soltar
@@ -1096,6 +1106,198 @@ window.addEventListener('pointerup', (e) => {
   }
   attemptDrop(e.clientX, e.clientY);
 });
+
+// ------------------------------------------------------------
+// Echar crema: sale en tiras que siguen el movimiento y luego se guarda en su potecito
+// ------------------------------------------------------------
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let pour = null; // { item, svg, strip, len, active, raf }
+
+function overPlate(x, y) {
+  if (!currentPlate()) return false;
+  const n = plateNorm(x, y);
+  return n.inRect && ((n.nx - 0.5) / 0.47) ** 2 + ((n.ny - 0.5) / 0.47) ** 2 <= 1;
+}
+
+function nozzlePoint() {
+  const tip = heldInner.querySelector('.nozzle');
+  if (!tip) return { ...pointer };
+  const r = tip.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function svgPath(stroke, width, extra = {}) {
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('fill', 'none');
+  p.setAttribute('stroke', stroke);
+  p.setAttribute('stroke-width', String(width));
+  p.setAttribute('stroke-linecap', 'round');
+  p.setAttribute('stroke-linejoin', 'round');
+  p.setAttribute('vector-effect', 'non-scaling-stroke');
+  Object.entries(extra).forEach(([k, v]) => p.setAttribute(k, v));
+  return p;
+}
+
+function newStrip() {
+  const px = plateSlot.getBoundingClientRect().width;
+  const g = document.createElementNS(SVG_NS, 'g');
+  const base = svgPath(pour.item.color || '#f2c230', Math.max(5, px * 0.04));
+  const hi = svgPath('rgba(255,255,255,0.55)', Math.max(1.5, px * 0.01), { transform: 'translate(-0.25,-0.35)' });
+  g.append(base, hi);
+  pour.svg.appendChild(g);
+  pour.strip = { base, hi, pts: [] };
+}
+
+/** Empieza a echar (o sigue, si ya había tiras de esta crema). */
+function beginPour() {
+  if (!held || held.kind !== 'crema' || !currentPlate()) return false;
+  if (state.cremas.some((c) => c.id === held.item.id)) {
+    showToast(`Ya tienes ${held.item.name.toLowerCase()} en tu caja. Clic en su potecito para quitarlo.`);
+    return false;
+  }
+  if (!pour || pour.item !== held.item) {
+    if (pour) pour.svg.remove();
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'drizzle');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    plateSlot.appendChild(svg);
+    pour = { item: held.item, svg, strip: null, len: 0, active: false, raf: 0 };
+  }
+  newStrip();
+  pour.active = true;
+  heldInner.classList.add('squeezing');
+  const tick = () => {
+    if (!pour?.active) return;
+    pourStep(true);
+    pour.raf = requestAnimationFrame(tick);
+  };
+  pour.raf = requestAnimationFrame(tick);
+  return true;
+}
+
+/** Agrega un punto a la tira en la boquilla; si la mano está quieta, la crema se enrosca. */
+function pourStep(idle = false) {
+  if (!pour?.active) return;
+  const t = nozzlePoint();
+  if (!overPlate(t.x, t.y)) {
+    if (pour.strip.pts.length) newStrip(); // al salir del plato se corta la tira
+    return;
+  }
+  const n = plateNorm(t.x, t.y);
+  let x = n.nx * 100;
+  let y = n.ny * 100;
+  const pts = pour.strip.pts;
+  const last = pts[pts.length - 1];
+  if (last) {
+    const d = Math.hypot(x - last[0], y - last[1]);
+    if (idle && d < 0.4) {
+      const a = performance.now() / 90;
+      x += Math.cos(a) * 1.6;
+      y += Math.sin(a) * 1.1;
+    } else if (d < 0.8) return;
+    pour.len += Math.hypot(x - last[0], y - last[1]);
+  }
+  if (pts.length > 400) return;
+  pts.push([x, y]);
+  pour.strip.base.setAttribute('d', smoothPath(pts));
+  pour.strip.hi.setAttribute('d', smoothPath(pts));
+}
+
+function smoothPath(pts) {
+  if (pts.length === 1) return `M${pts[0][0]},${pts[0][1]} l0.01,0.01`;
+  let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    d += ` Q${pts[i][0].toFixed(2)},${pts[i][1].toFixed(2)} ${mx.toFixed(2)},${my.toFixed(2)}`;
+  }
+  const l = pts[pts.length - 1];
+  return `${d} L${l[0].toFixed(2)},${l[1].toFixed(2)}`;
+}
+
+/** Zigzag automático (si solo soltaste la botella o apenas presionaste). */
+function autoDrizzle(p, cx, cy) {
+  return new Promise((resolve) => {
+    newStrip();
+    const strip = p.strip;
+    const N = 26;
+    let i = 0;
+    const step = () => {
+      const t = i / (N - 1);
+      strip.pts.push([cx - 14 + t * 28, cy + (i % 2 ? 5 : -5) + Math.sin(t * 6) * 1.2]);
+      strip.base.setAttribute('d', smoothPath(strip.pts));
+      strip.hi.setAttribute('d', smoothPath(strip.pts));
+      i++;
+      if (i < N) setTimeout(step, 16);
+      else resolve();
+    };
+    step();
+  });
+}
+
+/** Suelta la botella: las tiras se ven un momento en el plato y luego vuelan a su potecito. */
+async function finishPour() {
+  if (!pour) return;
+  const p = pour;
+  p.active = false;
+  cancelAnimationFrame(p.raf);
+  heldInner.classList.remove('squeezing');
+  if (held) {
+    const rect = heldInner.getBoundingClientRect();
+    const src = held.sourceEl;
+    const img = held.item.image;
+    clearHeldVisual();
+    flyBack(img, rect, src, -130);
+  }
+  if (p.len < 6) {
+    const z = currentPlate()?.zones[0];
+    await autoDrizzle(p, z ? z.x * 100 : 50, z ? z.y * 100 : 55);
+  }
+  await new Promise((r) => setTimeout(r, 650));
+  if (pour !== p) return; // se canceló o se limpió mientras tanto
+  pour = null;
+  if (!addCrema(p.item)) {
+    p.svg.remove();
+    return;
+  }
+  const pote = potesLayer.querySelector(`[data-id="${p.item.id}"]`);
+  const r = plateSlot.getBoundingClientRect();
+  let b = null;
+  try {
+    b = p.svg.getBBox();
+  } catch {
+    b = null;
+  }
+  if (!pote || !b || !b.width) {
+    p.svg.remove();
+    return;
+  }
+  const box = { x: r.left + (b.x / 100) * r.width, y: r.top + (b.y / 100) * r.height, w: (b.width / 100) * r.width, h: (b.height / 100) * r.height };
+  pote.style.visibility = 'hidden';
+  const t = pote.getBoundingClientRect();
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = t.left + t.width / 2 - cx;
+  const dy = t.top + t.height * 0.3 - cy;
+  const sc = Math.min(1, (t.width * 0.8) / Math.max(box.w, box.h));
+  p.svg.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
+  const anim = p.svg.animate(
+    [
+      { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.4}px, ${dy * 0.4 - 30}px) scale(${(1 + sc) / 2})`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${sc})`, opacity: 0.2 },
+    ],
+    { duration: 620, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' },
+  );
+  anim.onfinish = () => {
+    p.svg.remove();
+    pote.style.visibility = '';
+    pote.classList.remove('dropping');
+    void pote.offsetWidth;
+    pote.classList.add('dropping');
+  };
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -1560,6 +1762,8 @@ async function boot() {
     const res = await fetch(`${API}/menu`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     menu = await res.json();
+    // Formas reales de las divisiones de cada plato (máscaras PNG + posición)
+    zoneMasks = await fetch(ZONE_MASK_DIR + 'zonas.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   } catch (err) {
     console.error('No se pudo cargar el menú:', err);
     introP.textContent = 'No pudimos cargar la carta del bufé. Revisa que el backend esté encendido y recarga la página.';
