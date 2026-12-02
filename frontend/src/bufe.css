@@ -312,9 +312,9 @@ body.open.ready .shelf-item:hover {
   pointer-events: none;
 }
 /* base: la misma comida muy ampliada, para que no queden huecos en las esquinas */
-.portion-btn .food-fill { transform: scale(2.4); filter: saturate(1.05) brightness(0.93) !important; }
+.portion-btn .food-fill { transform: scale(1.6); filter: saturate(1.05) brightness(0.93) !important; }
 /* encima: la porción con su forma, como un montón al centro */
-.portion-btn .food-top { transform: scale(1.12); }
+.portion-btn .food-top { transform: scale(1.04); }
 /* sombreado de volumen: luz arriba a la izquierda, sombra hacia los bordes */
 .portion-btn .food-shade {
   position: absolute;
@@ -348,6 +348,18 @@ body.open.ready .shelf-item:hover {
 }
 .squeezing { animation: squeeze 0.28s ease-in-out infinite alternate; }
 @keyframes squeeze { to { scale: 0.93 1.02; } }
+
+/* Piezas enteras (pollo, huevo, choclo…): se apoyan al centro de su división */
+.portion-btn.is-piece { filter: none; }
+.portion-btn .food-piece {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: contain;
+  filter: drop-shadow(0 calc(0.35 * var(--u)) calc(0.35 * var(--u)) rgba(60, 30, 10, 0.45)) saturate(1.05);
+}
+.portion-btn.is-piece:hover .food-piece { filter: drop-shadow(0 0 calc(0.4 * var(--u)) rgba(255, 248, 240, 0.95)) brightness(1.05); }
 
 /* Vapor de las comidas calientes */
 .portion-btn .steam {
@@ -543,4 +555,180 @@ body.has-mini-box #st-pal { opacity: 0; transition: opacity 0.2s ease; }
   font-size: calc(0.82 * var(--u));
   color: var(--teal-d);
   padding: calc(0.4 * var(--u)) 0;
+}
+
+/* Pestañas: si el dueño agrega muchas secciones, se desplazan en vez de taparse */
+#pan-tabs,
+#shelf-tabs {
+  max-width: calc(21 * var(--u));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#pan-tabs::-webkit-scrollbar,
+#shelf-tabs::-webkit-scrollbar { display: none; }
+.cat-tab { flex: none; }
+
+/* Páginas de bandejas / estante (más de 8 productos en una sección) */
+.pager {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: calc(0.4 * var(--u));
+  padding: calc(0.18 * var(--u));
+  background: var(--cream);
+  border: calc(0.12 * var(--u)) solid rgba(13, 106, 110, 0.22);
+  border-radius: 999px;
+  box-shadow: 0 calc(0.3 * var(--u)) calc(0.8 * var(--u)) rgba(10, 35, 38, 0.24);
+}
+.pager-btn {
+  width: calc(1.5 * var(--u));
+  height: calc(1.5 * var(--u));
+  border: 0;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--cream);
+  font-size: calc(1 * var(--u));
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.pager-btn:disabled { opacity: 0.3; }
+.pager-btn:not(:disabled):hover { background: var(--coral); }
+.pager-info { font-size: calc(0.66 * var(--u)); font-weight: 700; color: var(--ink); min-width: calc(2 * var(--u)); text-align: center; }
+
+/* Botella: contador de potecitos (hasta 2 de la misma crema) */
+.bottle > .count-chip { left: auto; top: calc(2.2 * var(--u)); right: calc(0.1 * var(--u)); }
+.bottle.full .bottle-spr-wrap { opacity: 0.55; }
+
+/* Dos filas de potecitos: los extras se corren más atrás */
+#right-comp.has-potes-2 #extras-grid { bottom: 36%; }
+
+/* Porciones del día: aviso "Quedan N" y bandeja acabada */
+.stock-chip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(1.7 * var(--u));
+  transform: translateX(-50%) rotate(-4deg);
+  display: none;
+  padding: calc(0.12 * var(--u)) calc(0.45 * var(--u));
+  border-radius: 999px;
+  background: #fff3c4;
+  color: #7a4b00;
+  border: calc(0.1 * var(--u)) solid #f2c230;
+  font-size: calc(0.62 * var(--u));
+  font-weight: 700;
+  white-space: nowrap;
+  z-index: 3;
+  box-shadow: 0 calc(0.15 * var(--u)) calc(0.35 * var(--u)) rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+.stock-chip.show { display: block; }
+[data-level="poco"] > .stock-chip { background: var(--coral-l); color: var(--coral-d); border-color: var(--coral); }
+.sold-out > .stock-chip {
+  bottom: 45%;
+  transform: translateX(-50%) rotate(-12deg);
+  background: var(--coral-d);
+  color: #fff;
+  border-color: #fff;
+  font-size: calc(0.78 * var(--u));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sold-out { cursor: not-allowed; }
+.sold-out .pan-tag,
+.sold-out .price-chip { filter: grayscale(0.85); opacity: 0.75; }
+/* Productos del estante sin fotos de bandeja vacía: se apagan */
+.shelf-item.sold-out .shelf-spr-wrap { filter: grayscale(0.9) brightness(0.9); opacity: 0.6; }
+.pan.sold-out:hover .spr-img,
+.shelf-item.sold-out:hover .spr-img { transform: none; }
+
+/* ------------------------------------------------------------
+   Grupos de la escena: en escritorio no cambian nada (cubren la escena tal cual).
+   En el celular vertical cada grupo se mueve y se agranda a su lugar.
+   ------------------------------------------------------------ */
+.grp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100 * var(--u));
+  height: calc(56.25 * var(--u));
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+:where(.grp > *) { pointer-events: auto; }
+
+/* Pantallas táctiles: sin guante, cursor normal y sin zoom por doble toque */
+@media (pointer: coarse) {
+  #glove { display: none !important; }
+  *, *::before, *::after { cursor: auto !important; }
+  #scene, #scene button { touch-action: manipulation; }
+  /* iPhone hace zoom si el texto del campo mide menos de 16px */
+  #checkout-card input, #checkout-card select { font-size: 16px !important; }
+}
+
+/* ------------------------------------------------------------
+   Celular vertical: escena alta de 100 x 216
+   ------------------------------------------------------------ */
+@media (orientation: portrait) and (max-width: 900px) {
+  body.bufe {
+    --u: calc(min(100vw, 100vh * 100 / 216) / 100);
+    --u: calc(min(100vw, 100dvh * 100 / 216) / 100);
+  }
+  body.bufe #scene { height: calc(216 * var(--u)); }
+
+  /* Barra de navegación más grande y deslizable */
+  body.bufe #band {
+    --u: calc(min(100vw, 100vh * 100 / 216) / 100 * 3.6);
+    --u: calc(min(100vw, 100dvh * 100 / 216) / 100 * 3.6);
+  }
+  body.bufe #band { height: calc(3.1 * var(--u)); }
+  body.bufe .band-inner { width: 100%; padding: 0 calc(0.8 * var(--u)); gap: calc(0.8 * var(--u)); }
+  body.bufe .nav-links { overflow-x: auto; scrollbar-width: none; gap: calc(1.3 * var(--u)); min-width: 0; }
+  body.bufe .nav-links::-webkit-scrollbar { display: none; }
+  body.bufe .how-btn > span:first-child { display: none; }
+  body.bufe #how-popover { width: calc(24 * var(--u)); }
+  body.bufe .user-name { display: none; }
+  body.bufe .user-btn { padding-right: calc(0.22 * var(--u)); }
+  body.bufe #checkout-overlay {
+    --u: calc(min(100vw, 100vh * 100 / 216) / 100 * 2.9);
+    --u: calc(min(100vw, 100dvh * 100 / 216) / 100 * 2.9);
+  }
+  body.bufe #held {
+    --u: calc(min(100vw, 100vh * 100 / 216) / 100 * 2.25);
+    --u: calc(min(100vw, 100dvh * 100 / 216) / 100 * 2.25);
+  }
+
+  /* Lo decorativo sobra en una pantalla angosta */
+  body.bufe #logo,
+  body.bufe .sticker,
+  body.bufe .steps,
+  body.bufe .bar-sep { display: none !important; }
+
+  /* Portada */
+  body.bufe #g-intro { transform: translate(calc(-17.8 * var(--u)), calc(-37.8 * var(--u))) scale(3.4); }
+  body.bufe #g-intro-box { transform: translate(calc(-73.6 * var(--u)), calc(28.6 * var(--u))) scale(2.4); }
+
+  /* Arriba: cremas y modelos de plato */
+  body.bufe #g-top { transform: translate(calc(-60.5 * var(--u)), calc(4.4 * var(--u))) scale(2.15); }
+  /* Centro: la caja con el plato (y la cajita extra) */
+  body.bufe #g-box { transform: translate(calc(-61.1 * var(--u)), calc(-0.3 * var(--u))) scale(2.2); }
+  body.bufe #g-toast { transform: translate(calc(-70 * var(--u)), calc(-69.2 * var(--u))) scale(2.4); }
+  /* Barra de total y botones */
+  body.bufe #g-bar { transform: translate(calc(-75 * var(--u)), calc(-16 * var(--u))) scale(2.5); }
+  /* Abajo: bandejas a la izquierda, estante a la derecha */
+  body.bufe #g-pans { transform: translate(calc(-2.6 * var(--u)), calc(97 * var(--u))) scale(2.3); }
+  body.bufe #g-shelf { transform: translate(calc(-109.7 * var(--u)), calc(98.7 * var(--u))) scale(2.15); }
+  /* Ticket */
+  body.bufe #g-receipt { transform: translate(calc(-0.6 * var(--u)), calc(-26.1 * var(--u))) scale(3.9); }
+}
+
+/* Celular horizontal: la escena entra completa, solo agrandamos la barra de arriba */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.bufe #band { --u: calc(min(100vw, 177.78vh) / 100 * 1.6); }
+  body.bufe .band-inner { width: 100%; }
+  body.bufe .nav-links { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  body.bufe .nav-links::-webkit-scrollbar { display: none; }
+  body.bufe #checkout-overlay { --u: calc(min(100vw, 177.78vh) / 100 * 1.5); }
+  body.bufe #logo, body.bufe #st-better { display: none; }
 }

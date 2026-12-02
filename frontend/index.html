@@ -16,6 +16,7 @@
   <link rel="preload" as="image" href="/api/assets/bxo" />
   <link rel="stylesheet" href="/src/escena.css" />
   <link rel="stylesheet" href="/src/bufe.css" />
+  <link rel="stylesheet" href="/src/cuenta.css" />
 </head>
 <body data-state="intro" class="bufe">
   <div id="counter" aria-hidden="true"></div>
@@ -45,10 +46,13 @@
           <div class="pop-tip">Pagas por porción. Haz clic en una porción del plato para devolverla, usa <strong>Ctrl+Z</strong> para deshacer o <strong>Sorpresa</strong> para un plato al azar.</div>
         </div>
       </div>
+      <button type="button" id="user-btn" class="user-btn" aria-haspopup="dialog" aria-label="Mi cuenta: iniciar sesión o crear cuenta">
+        <span class="user-ava" aria-hidden="true"><svg viewBox="0 0 24 24" width="100%" height="100%"><circle cx="12" cy="8.2" r="4.2" fill="currentColor"/><path d="M3.6 21c.9-4.6 4.3-7.1 8.4-7.1s7.5 2.5 8.4 7.1" fill="currentColor"/></svg></span>
+        <span class="user-name" id="user-name">Ingresar</span>
+      </button>
     </div>
   </header>
 
-  <div id="nav-popover" data-testid="nav-popover" role="dialog" aria-label="Carta"></div>
 
   <main id="scene">
     <div id="logo">
@@ -59,23 +63,30 @@
       <div class="logo-tag">Bufé criollo.<br />Sabor de casa.</div>
     </div>
 
+    <div class="grp" id="g-intro">
     <section id="intro-copy" aria-label="Introducción">
       <h1>Sírvete porción a porción.</h1>
       <p>Elige tu plato, llénalo con lo mejor de la sazón criolla y paga solo lo que te sirves.</p>
     </section>
+    </div>
 
+    <div class="grp" id="g-intro-box">
     <button type="button" id="closed-box-btn" aria-label="Abrir la caja del bufé"></button>
     <button type="button" id="open-cta">Abrir y servirme ↗</button>
+    </div>
 
     <div class="sticker b-el" id="st-better" style="--d:650ms">¡Con todo, casero!</div>
     <div class="sticker b-el" id="st-yours" style="--d:700ms">¡A tu gusto!</div>
     <div class="sticker b-el" id="st-pal" style="--d:750ms">¡Buen provecho!</div>
 
     <!-- Pestañas de las bandejas (izquierda) -->
+    <div class="grp" id="g-pans">
     <div id="pan-tabs" class="cat-tabs b-el" style="--d:80ms" role="tablist" aria-label="Bandejas"></div>
     <div id="pans-layer"></div>
+    </div>
 
     <!-- Botellas de cremas -->
+    <div class="grp" id="g-top">
     <div id="bottles-layer"></div>
 
     <!-- Elegir modelo de plato -->
@@ -83,7 +94,9 @@
       <div class="pp-title">Elige tu plato</div>
       <div class="pp-grid" id="plate-options"></div>
     </div>
+    </div>
 
+    <div class="grp" id="g-box">
     <!-- Caja abierta: plato a la izquierda, extras a la derecha -->
     <div id="open-box" class="b-el" style="--d:350ms">
       <div id="open-box-spr"></div>
@@ -113,13 +126,19 @@
       <div id="mini-box-spr"></div>
       <div id="mini-grid"></div>
     </div>
+    </div>
 
     <!-- Estante de la derecha: entradas, refrescos, gaseosas y postres -->
+    <div class="grp" id="g-shelf">
     <div id="shelf-tabs" class="cat-tabs b-el" style="--d:560ms" role="tablist" aria-label="Estante"></div>
     <div id="shelf-layer"></div>
+    </div>
 
+    <div class="grp" id="g-toast">
     <div id="toast" data-testid="toast" role="status" aria-live="polite"></div>
+    </div>
 
+    <div class="grp" id="g-bar">
     <div id="bar" class="b-el" style="--d:800ms" role="region" aria-label="Avance y acciones">
       <div class="steps" id="steps-list">
         <button type="button" class="step current" data-step="0"><span class="step-badge">1</span><span>Elige plato</span></button>
@@ -134,7 +153,9 @@
       <button type="button" id="undo-btn" disabled>↺ Deshacer</button>
       <button type="button" id="clear-btn" disabled>Limpiar</button>
     </div>
+    </div>
 
+    <div class="grp" id="g-receipt">
     <aside id="receipt" data-testid="receipt" aria-label="Ticket del pedido">
       <div class="rc-head">
         <div class="rc-brand">POKE PAL</div>
@@ -163,7 +184,82 @@
         <button type="button" id="copy-receipt-btn">Copiar ticket</button>
       </div>
     </aside>
+    </div>
   </main>
+
+
+  <!-- Carta completa -->
+  <div id="carta" role="dialog" aria-modal="true" aria-labelledby="carta-title" hidden>
+    <div class="carta-sheet">
+      <header class="carta-head">
+        <div>
+          <p class="carta-kicker">Poke Pal · Bufé criollo</p>
+          <h2 id="carta-title">Nuestra carta</h2>
+        </div>
+        <button type="button" class="carta-close" id="carta-close" aria-label="Cerrar la carta">×</button>
+      </header>
+      <nav class="carta-chips" id="carta-chips" aria-label="Secciones de la carta"></nav>
+      <div class="carta-body" id="carta-body"></div>
+      <footer class="carta-foot">
+        <span class="carta-total"><span id="carta-count">Tu plato está vacío</span><strong id="carta-sum">S/ 0.00</strong></span>
+        <button type="button" class="carta-go" id="carta-go">Ver mi plato ↗</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Cuenta del cliente -->
+  <div id="acct-overlay" role="dialog" aria-modal="true" aria-labelledby="acct-title" hidden>
+    <div id="acct-card">
+      <button type="button" class="acct-close" id="acct-close" aria-label="Cerrar">×</button>
+      <section class="acct-view" id="acct-auth">
+        <div class="acct-tabs" role="tablist" aria-label="Cuenta">
+          <button type="button" role="tab" class="acct-tab" data-mode="login" aria-selected="true">Iniciar sesión</button>
+          <button type="button" role="tab" class="acct-tab" data-mode="register" aria-selected="false">Crear cuenta</button>
+        </div>
+        <h2 id="acct-title">¡Hola de nuevo!</h2>
+        <p class="acct-sub" id="acct-sub">Entra y tus datos se llenan solos al pagar.</p>
+        <form id="acct-form" novalidate>
+          <div class="acct-field reg-only">
+            <label for="acct-name">Tu nombre</label>
+            <input id="acct-name" name="name" type="text" autocomplete="name" placeholder="Rosa Quispe" />
+          </div>
+          <div class="acct-field reg-only">
+            <label for="acct-phone">Celular</label>
+            <input id="acct-phone" name="phone" type="tel" autocomplete="tel" placeholder="987 654 321" />
+          </div>
+          <div class="acct-field">
+            <label for="acct-user">Usuario</label>
+            <input id="acct-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="rosa.quispe" />
+          </div>
+          <div class="acct-field">
+            <label for="acct-pass">Contraseña</label>
+            <div class="acct-pass-wrap">
+              <input id="acct-pass" name="password" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres" />
+              <button type="button" class="acct-eye" id="acct-eye" aria-label="Mostrar contraseña" aria-pressed="false">Ver</button>
+            </div>
+          </div>
+          <div class="acct-err" id="acct-err" role="alert"></div>
+          <button type="submit" class="acct-submit" id="acct-submit">Entrar ↗</button>
+        </form>
+      </section>
+      <section class="acct-view" id="acct-profile" hidden>
+        <div class="acct-hello">
+          <span class="acct-big-ava" id="acct-initial" aria-hidden="true">R</span>
+          <div>
+            <h2 id="acct-hello-name">¡Hola!</h2>
+            <p class="acct-sub" id="acct-hello-sub"></p>
+          </div>
+        </div>
+        <div class="acct-perk">⚡ Al pagar, tu nombre, celular y local ya aparecen llenos.</div>
+        <h3 class="acct-h3">Mis pedidos</h3>
+        <ul class="acct-orders" id="acct-orders"></ul>
+        <div class="acct-actions">
+          <button type="button" class="acct-submit" id="acct-continue">Seguir comprando ↗</button>
+          <button type="button" class="acct-logout" id="acct-logout">Cerrar sesión</button>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <div id="checkout-overlay" data-testid="checkout-overlay" role="dialog" aria-modal="true" aria-labelledby="co-heading">
     <div id="checkout-card" data-testid="checkout-card">
@@ -171,6 +267,7 @@
       <div id="co-form-wrap">
         <h2 id="co-heading">Comida de casa,<br />directo a ti.</h2>
         <form id="co-form" novalidate>
+          <div class="co-acct" id="co-acct"></div>
           <div class="co-field">
             <label for="co-name">Tu nombre</label>
             <input id="co-name" name="name" type="text" placeholder="Rosa Quispe" autocomplete="name" required />

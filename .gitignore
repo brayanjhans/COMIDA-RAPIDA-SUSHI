@@ -16,3 +16,4 @@ design/
 
 # Imágenes de la escena descargadas por el backend (se regeneran solas)
 backend/cache/
+backend/uploads/

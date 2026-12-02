@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS menu_categories (
   id    VARCHAR(30) NOT NULL,
   name  VARCHAR(60) NOT NULL,
   kind  ENUM('porcion', 'crema', 'extra') NOT NULL,
+  -- main: sus porciones van primero a la división grande del plato (fondos, marinos…)
+  main  TINYINT(1)  NOT NULL DEFAULT 0,
+  -- hot: sus porciones humean al servirse (se puede cambiar por producto)
+  hot   TINYINT(1)  NOT NULL DEFAULT 0,
   sort  SMALLINT    NOT NULL DEFAULT 0,
   PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
@@ -64,6 +68,19 @@ CREATE TABLE IF NOT EXISTS menu_items (
   image         VARCHAR(200)  NOT NULL,
   portion_image VARCHAR(200)  NULL,
   color         VARCHAR(9)    NULL,
+  -- serve: esparcido = toma la forma de la división; pieza = se sirve entera (pollo, huevo…)
+  serve         ENUM('esparcido', 'pieza') NOT NULL DEFAULT 'esparcido',
+  -- hot: NULL = lo que diga su categoría; 0/1 para forzarlo
+  hot           TINYINT(1)    NULL,
+  -- porciones del día: NULL = sin límite. stock_left baja con cada pedido.
+  stock_total   INT           NULL,
+  stock_left    INT           NULL,
+  -- levels = 1 si existen las fotos de la bandeja medio vacía, casi vacía y acabada (_medio/_poco/_vacio)
+  levels        TINYINT(1)    NOT NULL DEFAULT 0,
+  -- Fotos que subió el dueño para cada nivel (si no hay, se usa la generada automáticamente)
+  level_medio   VARCHAR(200)  NULL,
+  level_poco    VARCHAR(200)  NULL,
+  level_vacio   VARCHAR(200)  NULL,
   available     TINYINT(1)    NOT NULL DEFAULT 1,
   sort          SMALLINT      NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
@@ -83,4 +100,28 @@ CREATE TABLE IF NOT EXISTS plates (
   available  TINYINT(1)    NOT NULL DEFAULT 1,
   sort       SMALLINT      NOT NULL DEFAULT 0,
   PRIMARY KEY (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Clientes con cuenta (usuario y contraseña) para comprar más rápido
+CREATE TABLE IF NOT EXISTS customers (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username       VARCHAR(30)  NOT NULL,
+  password_hash  VARCHAR(200) NOT NULL,
+  name           VARCHAR(80)  NOT NULL,
+  phone          VARCHAR(25)  NOT NULL,
+  delivery_mode  ENUM('pickup', 'delivery') NOT NULL DEFAULT 'pickup',
+  location       VARCHAR(150) NULL,
+  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_customers_username (username)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Sesiones de clientes: se guarda solo el hash del token
+CREATE TABLE IF NOT EXISTS customer_sessions (
+  token_hash   CHAR(64)     NOT NULL,
+  customer_id  INT UNSIGNED NOT NULL,
+  expires_at   DATETIME     NOT NULL,
+  PRIMARY KEY (token_hash),
+  KEY idx_sessions_customer (customer_id),
+  CONSTRAINT fk_sessions_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

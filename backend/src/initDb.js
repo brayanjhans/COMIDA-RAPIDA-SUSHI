@@ -47,6 +47,27 @@ try {
     console.log('Migración: order_items.item_type ahora acepta los tipos del bufé.');
   }
 
+  // Columnas para que el dueño configure el menú desde la base de datos
+  const addCols = [
+    ['menu_categories', 'main', "TINYINT(1) NOT NULL DEFAULT 0 AFTER kind"],
+    ['menu_categories', 'hot', "TINYINT(1) NOT NULL DEFAULT 0 AFTER main"],
+    ['menu_items', 'serve', "ENUM('esparcido', 'pieza') NOT NULL DEFAULT 'esparcido' AFTER color"],
+    ['menu_items', 'hot', 'TINYINT(1) NULL AFTER serve'],
+    ['menu_items', 'stock_total', 'INT NULL AFTER hot'],
+    ['menu_items', 'stock_left', 'INT NULL AFTER stock_total'],
+    ['menu_items', 'levels', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER stock_left'],
+    ['orders', 'customer_id', 'INT UNSIGNED NULL AFTER order_kind'],
+    ['menu_items', 'level_medio', 'VARCHAR(200) NULL AFTER levels'],
+    ['menu_items', 'level_poco', 'VARCHAR(200) NULL AFTER level_medio'],
+    ['menu_items', 'level_vacio', 'VARCHAR(200) NULL AFTER level_poco'],
+  ];
+  for (const [table, col, def] of addCols) {
+    if (!(await columnInfo(table, col))) {
+      await conn.query(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      console.log(`Migración: columna ${table}.${col} agregada.`);
+    }
+  }
+
   await conn.query(seed);
   const [[counts]] = await conn.query(
     'SELECT (SELECT COUNT(*) FROM menu_items) AS items, (SELECT COUNT(*) FROM plates) AS plates',

@@ -7,11 +7,15 @@ import {
   firstFreeZone,
   formatSoles,
   indexMenu,
+  leftFor,
   randomPlate,
   remapPortions,
   shortSoles,
+  stockLevel,
+  trayImage,
   zoneAt,
 } from './bufeLogic.js';
+import { authHeaders, getUser, initCuenta, onUserChange, openAccount, refreshUser } from './cuenta.js';
 
 const API = '/api';
 
@@ -21,8 +25,11 @@ const SHEET_W = 2048;
 const SHEET_H = 1360;
 const BOXES = { openBox: [259, 141, 1879, 1216], closedBox: [247, 136, 1901, 1261] };
 
-const PAN_TABS = ['fondos', 'bases', 'guarniciones'];
-const SHELF_TABS = ['entradas', 'bebidas', 'gaseosas', 'postres'];
+// Las pestañas salen de la base de datos: categorías 'porcion' van a las bandejas y 'extra' al estante.
+let PAN_TABS = [];
+let SHELF_TABS = [];
+const PER_PAGE = 8; // bandejas por página; si hay más aparecen flechas
+const MAX_SAME_CREMA = 2; // potecitos de la misma crema
 const DRINK_CATS = ['bebidas', 'gaseosas'];
 const SIDE_CATS = ['entradas', 'postres'];
 const MAX_EXTRA_QTY = 20;
@@ -87,7 +94,6 @@ const orderDetailEl = $('#order-detail');
 const anotherBtn = $('#another-btn');
 const howBtn = $('#how-btn');
 const howPopover = $('#how-popover');
-const navPopover = $('#nav-popover');
 const drinksBadge = $('#drinks-badge');
 const sidesBadge = $('#sides-badge');
 const heldEl = $('#held');
@@ -101,15 +107,16 @@ let menu = null; // { categories, plates, deliveryFee, locations }
 let idx = null; // índices de indexMenu(menu)
 let zoneMasks = {}; // { plateId: [{x,y,w,h}] } esquina sup. izq. y tamaño, normalizados
 const ZONE_MASK_DIR = '/img/bufe/platos/zonas/';
-const HOT_CATS = new Set(['fondos', 'bases']); // humean al servirse
 let uid = 1;
 let state = freshState(false);
 let history = [];
 let held = null;
 let pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 let activeNavDrawer = null;
-let panTab = PAN_TABS[0];
-let shelfTab = SHELF_TABS[0];
+let panTab = null;
+let shelfTab = null;
+let panPage = 0;
+let shelfPage = 0;
 let renderedPlateId = null;
 let toastTimer = null;
 let receiptTimer = null;
@@ -139,6 +146,10 @@ function freshState(opened) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const itemsOf = (catId) => menu?.categories.find((c) => c.id === catId)?.items || [];
 const catName = (catId) => menu?.categories.find((c) => c.id === catId)?.name || catId;
+const catOf = (catId) => menu?.categories.find((c) => c.id === catId);
+/** ¿Va a la división grande del plato? (fondos, marinos… lo marca la categoría en la BD) */
+const isMain = (item) => Boolean(catOf(item?.categoryId)?.main);
+const cremaCount = (id) => state.cremas.filter((c) => c.id === id).length;
 const currentPlate = () => (state.plateId ? idx.plates.get(state.plateId) : null);
 const deliveryFee = () => menu?.deliveryFee ?? 0;
 
@@ -201,10 +212,14 @@ Object.assign(rightCompEl.style, { left: U(rightComp.x), top: U(rightComp.y), wi
 Object.assign(potesLayer.style, { left: U(rightComp.x), top: U(rightComp.y), width: U(rightComp.w), height: U(rightComp.h) });
 // Potecitos de crema: una fila pequeña al frente del compartimento de los extras
 const POTE_SLOTS = [
-  { x: 0.16, y: 0.86 },
-  { x: 0.39, y: 0.86 },
-  { x: 0.62, y: 0.86 },
-  { x: 0.85, y: 0.86 },
+  { x: 0.16, y: 0.88 },
+  { x: 0.39, y: 0.88 },
+  { x: 0.62, y: 0.88 },
+  { x: 0.85, y: 0.88 },
+  { x: 0.16, y: 0.75 },
+  { x: 0.39, y: 0.75 },
+  { x: 0.62, y: 0.75 },
+  { x: 0.85, y: 0.75 },
 ];
 
 // Cajita extra (imagen propia de un solo compartimento); los extras van sobre su base de papel
@@ -304,19 +319,58 @@ function itemButton({ item, cls, wrapCls, x, y, idxInGrid, animate, kind }) {
   const count = document.createElement('span');
   count.className = 'count-chip';
 
-  btn.append(wrap, tag, price, count);
+  const stock = document.createElement('span');
+  stock.className = 'stock-chip';
+
+  btn.append(wrap, tag, price, count, stock);
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !state.opened || state.receiptOpen) return;
     e.preventDefault();
+    if (leftFor(item, state) <= 0) {
+      showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `Ya te serviste las últimas porciones de ${item.name}.`);
+      return;
+    }
     startPickup(kind, item, btn, e);
   });
   return btn;
 }
 
+/** Flechas para pasar de página cuando una sección tiene más de 8 productos. */
+function renderPager(layer, total, page, x, onPage) {
+  const pages = Math.ceil(total / PER_PAGE);
+  if (pages <= 1) return;
+  const bar = document.createElement('div');
+  bar.className = 'pager b-el';
+  bar.style.left = U(x + 6.8); // entre las dos columnas, debajo de la última fila
+  bar.style.top = U(13.5 + 4 * 9.1 - 0.2);
+  const mk = (dir, label) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pager-btn';
+    b.textContent = dir < 0 ? '‹' : '›';
+    b.setAttribute('aria-label', label);
+    b.disabled = page + dir < 0 || page + dir >= pages;
+    b.addEventListener('click', () => onPage(page + dir));
+    return b;
+  };
+  const info = document.createElement('span');
+  info.className = 'pager-info';
+  info.textContent = `${page + 1} / ${pages}`;
+  bar.append(mk(-1, 'Página anterior'), info, mk(1, 'Página siguiente'));
+  layer.appendChild(bar);
+}
+
 function renderPans(animate = false) {
   pansLayer.innerHTML = '';
   panEls.clear();
-  itemsOf(panTab).slice(0, 8).forEach((item, i) => {
+  const all = itemsOf(panTab);
+  panPage = Math.min(panPage, Math.max(0, Math.ceil(all.length / PER_PAGE) - 1));
+  renderPager(pansLayer, all.length, panPage, 2.4, (pg) => {
+    panPage = pg;
+    renderPans(true);
+    renderUI();
+  });
+  all.slice(panPage * PER_PAGE, (panPage + 1) * PER_PAGE).forEach((item, i) => {
     const btn = itemButton({
       item,
       cls: 'pan',
@@ -335,7 +389,14 @@ function renderPans(animate = false) {
 function renderShelf(animate = false) {
   shelfLayer.innerHTML = '';
   shelfEls.clear();
-  itemsOf(shelfTab).slice(0, 8).forEach((item, i) => {
+  const all = itemsOf(shelfTab);
+  shelfPage = Math.min(shelfPage, Math.max(0, Math.ceil(all.length / PER_PAGE) - 1));
+  renderPager(shelfLayer, all.length, shelfPage, 75.4, (pg) => {
+    shelfPage = pg;
+    renderShelf(true);
+    renderUI();
+  });
+  all.slice(shelfPage * PER_PAGE, (shelfPage + 1) * PER_PAGE).forEach((item, i) => {
     const btn = itemButton({
       item,
       cls: 'shelf-item',
@@ -355,6 +416,7 @@ function setPanTab(id, { silent = false } = {}) {
   if (!PAN_TABS.includes(id)) return;
   const changed = panTab !== id;
   panTab = id;
+  if (changed) panPage = 0;
   renderTabs(panTabsEl, PAN_TABS, panTab, (t) => setPanTab(t));
   if (changed) renderPans(true);
   renderUI();
@@ -365,6 +427,7 @@ function setShelfTab(id) {
   if (!SHELF_TABS.includes(id)) return;
   const changed = shelfTab !== id;
   shelfTab = id;
+  if (changed) shelfPage = 0;
   renderTabs(shelfTabsEl, SHELF_TABS, shelfTab, (t) => setShelfTab(t));
   if (changed) renderShelf(true);
   renderUI();
@@ -386,7 +449,9 @@ function renderBottles() {
     const tag = document.createElement('span');
     tag.className = 'bottle-tag';
     tag.textContent = `${item.name} · S/ 0`;
-    btn.append(wrap, tag);
+    const count = document.createElement('span');
+    count.className = 'count-chip';
+    btn.append(wrap, tag, count);
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !state.opened || state.receiptOpen) return;
       e.preventDefault();
@@ -553,6 +618,21 @@ function renderPlate(newUid = null) {
         zIndex: String(Math.round(box.cy * 100)),
       });
       const src = item.portionImage || item.image;
+      if (item.serve === 'pieza') {
+        // Pieza entera, apoyada al centro de la división con su sombra
+        btn.classList.add('is-piece');
+        const piece = imgEl(src, item.name);
+        piece.classList.add('food-piece');
+        btn.appendChild(piece);
+        if (item.hot) btn.appendChild(steamEl(p.uid ?? p.zone));
+        btn.addEventListener('click', (e) => {
+          if (held || state.receiptOpen) return;
+          e.stopPropagation();
+          removePortion(p, btn);
+        });
+        portionsLayer.appendChild(btn);
+        return;
+      }
       const food = document.createElement('div');
       food.className = 'food';
       if (m) {
@@ -570,7 +650,7 @@ function renderPlate(newUid = null) {
       shade.className = 'food-shade';
       food.append(fill, top, shade);
       btn.appendChild(food);
-      if (HOT_CATS.has(item.categoryId)) btn.appendChild(steamEl(p.uid ?? p.zone));
+      if (item.hot) btn.appendChild(steamEl(p.uid ?? p.zone));
       btn.addEventListener('click', (e) => {
         if (held || state.receiptOpen) return;
         e.stopPropagation();
@@ -582,17 +662,19 @@ function renderPlate(newUid = null) {
 }
 
 /** Cremas servidas: cada una en su potecito, en una esquina del compartimento del plato. */
-function renderPotes(newId = null) {
+function renderPotes(newUid = null) {
   potesLayer.innerHTML = '';
   rightCompEl.classList.toggle('has-potes', state.cremas.length > 0);
+  rightCompEl.classList.toggle('has-potes-2', state.cremas.length > 4);
   state.cremas.slice(0, POTE_SLOTS.length).forEach((c, i) => {
     const item = idx.items.get(c.id);
     if (!item) return;
     const slot = POTE_SLOTS[i];
     const pote = document.createElement('button');
     pote.type = 'button';
-    pote.className = `pote${newId === c.id ? ' dropping' : ''}`;
+    pote.className = `pote${newUid != null && newUid === c.uid ? ' dropping' : ''}`;
     pote.dataset.id = c.id;
+    pote.dataset.uid = String(c.uid);
     pote.style.left = `${slot.x * 100}%`;
     pote.style.top = `${slot.y * 100}%`;
     pote.style.zIndex = String(Math.round(slot.y * 10) + 1);
@@ -689,14 +771,21 @@ function renderUI(newUid = null) {
   panEls.forEach((btn, id) => {
     btn.classList.toggle('used', Boolean(counts[id]));
     btn.querySelector('.count-chip').textContent = counts[id] ? `×${counts[id]}` : '';
+    paintStock(btn, idx.items.get(id), true);
   });
   shelfEls.forEach((btn, id) => {
     const q = state.extras[id] || 0;
     btn.classList.toggle('used', q > 0);
     btn.querySelector('.count-chip').textContent = q ? `×${q}` : '';
+    paintStock(btn, idx.items.get(id), false);
   });
-  const usedCremas = new Set(state.cremas.map((c) => c.id));
-  bottleEls.forEach((btn, id) => btn.classList.toggle('used', usedCremas.has(id)));
+  bottleEls.forEach((btn, id) => {
+    const n = cremaCount(id);
+    btn.classList.toggle('used', n > 0);
+    btn.classList.toggle('full', n >= MAX_SAME_CREMA);
+    const chip = btn.querySelector('.count-chip');
+    if (chip) chip.textContent = n ? `×${n}` : '';
+  });
   $$('.plate-opt').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.plate === state.plateId)));
 
   // Contadores del menú superior
@@ -751,9 +840,36 @@ function selectPlate(plateId, { silent = false } = {}) {
   }
 }
 
+/**
+ * Bandeja según las porciones que quedan (también baja mientras el cliente se sirve):
+ * llena, medio vacía, casi vacía o acabada, con su aviso "Quedan N" / "Agotado".
+ */
+function paintStock(btn, item, isTray) {
+  if (!item) return;
+  const left = leftFor(item, state);
+  const level = stockLevel(item, left === Infinity ? null : left);
+  btn.dataset.level = level;
+  btn.classList.toggle('sold-out', left <= 0);
+  const chip = btn.querySelector('.stock-chip');
+  if (chip) {
+    const soldOut = item.stockLeft === 0;
+    chip.textContent = left === Infinity ? '' : left <= 0 ? (soldOut ? 'Agotado' : 'No quedan más') : left <= 5 ? `Quedan ${left}` : '';
+    chip.classList.toggle('show', chip.textContent !== '');
+  }
+  if (isTray) {
+    const img = btn.querySelector('.spr-img');
+    const src = trayImage(item, left === Infinity ? null : left);
+    if (img && src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+  }
+}
+
 function servePortion(item, zone) {
   const plate = currentPlate();
   const prev = state.portions.find((p) => p.zone === zone);
+  if (leftFor(item, state) <= 0 && prev?.itemId !== item.id) {
+    showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `No quedan más porciones de ${item.name}.`);
+    return;
+  }
   pushHistory();
   if (prev) state.portions = state.portions.filter((p) => p !== prev);
   const newUid = uid++;
@@ -783,6 +899,10 @@ function adjustExtra(id, delta, { toast = true } = {}) {
   const item = idx.items.get(id);
   if (!item) return;
   const cur = state.extras[id] || 0;
+  if (delta > 0 && leftFor(item, state) <= 0) {
+    showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `No quedan más de ${item.name}.`);
+    return;
+  }
   const next = Math.max(0, Math.min(MAX_EXTRA_QTY, cur + delta));
   if (next === cur) {
     if (delta > 0) showToast(`Máximo ${MAX_EXTRA_QTY} de ${item.name}.`);
@@ -795,17 +915,29 @@ function adjustExtra(id, delta, { toast = true } = {}) {
   if (toast) showToast(delta > 0 ? `${item.name} ×${next} · ${shortSoles(item.price)} c/u` : `${item.name} retirado.`);
 }
 
-function addCrema(item) {
-  if (state.cremas.some((c) => c.id === item.id)) {
-    showToast(`Ya tienes ${item.name.toLowerCase()}. Clic en el potecito para quitarlo.`);
+/** ¿Se puede echar otro potecito? Avisa si no. */
+function canAddCrema(item) {
+  if (cremaCount(item.id) >= MAX_SAME_CREMA) {
+    showToast(`Ya tienes ${MAX_SAME_CREMA} potecitos de ${item.name.toLowerCase()}. Clic en uno para quitarlo.`);
     return false;
   }
-  pushHistory();
-  state.cremas.push({ id: item.id });
-  renderUI();
-  renderPotes(item.id);
-  showToast(`Potecito de ${item.name.toLowerCase()}, de cortesía.`);
+  if (state.cremas.length >= POTE_SLOTS.length) {
+    showToast(`Caben ${POTE_SLOTS.length} potecitos en la caja. Quita uno para echar otro.`);
+    return false;
+  }
   return true;
+}
+
+function addCrema(item) {
+  if (!canAddCrema(item)) return null;
+  pushHistory();
+  const crema = { id: item.id, uid: uid++ };
+  state.cremas.push(crema);
+  renderUI();
+  renderPotes(crema.uid);
+  const n = cremaCount(item.id);
+  showToast(n > 1 ? `Otro potecito de ${item.name.toLowerCase()} (×${n}), de cortesía.` : `Potecito de ${item.name.toLowerCase()}, de cortesía.`);
+  return crema;
 }
 
 function ensureBuilderReady() {
@@ -828,7 +960,7 @@ function quickServe(itemId) {
   const item = idx.items.get(itemId);
   if (!item) return;
   const plate = ensurePlate();
-  const zone = firstFreeZone(plate, state.portions, item.categoryId === 'fondos');
+  const zone = firstFreeZone(plate, state.portions, isMain(item));
   if (zone < 0) {
     showToast('Tu plato está lleno. Clic en una porción para devolverla o elige un plato más grande.');
     spotlight([platePickerEl]);
@@ -852,7 +984,7 @@ function applySurprise() {
   const r = randomPlate(menu);
   state.plateId = r.plateId;
   state.portions = r.portions.map((p) => ({ ...p, uid: uid++ }));
-  state.cremas = r.cremas;
+  state.cremas = r.cremas.map((c) => ({ ...c, uid: uid++ }));
   state.extras = r.extras;
   state.served = false;
   plateSlot.classList.remove('squash');
@@ -1151,10 +1283,7 @@ function newStrip() {
 /** Empieza a echar (o sigue, si ya había tiras de esta crema). */
 function beginPour() {
   if (!held || held.kind !== 'crema' || !currentPlate()) return false;
-  if (state.cremas.some((c) => c.id === held.item.id)) {
-    showToast(`Ya tienes ${held.item.name.toLowerCase()} en tu caja. Clic en su potecito para quitarlo.`);
-    return false;
-  }
+  if (!pour && !canAddCrema(held.item)) return false;
   if (!pour || pour.item !== held.item) {
     if (pour) pour.svg.remove();
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -1257,11 +1386,12 @@ async function finishPour() {
   await new Promise((r) => setTimeout(r, 650));
   if (pour !== p) return; // se canceló o se limpió mientras tanto
   pour = null;
-  if (!addCrema(p.item)) {
+  const crema = addCrema(p.item);
+  if (!crema) {
     p.svg.remove();
     return;
   }
-  const pote = potesLayer.querySelector(`[data-id="${p.item.id}"]`);
+  const pote = potesLayer.querySelector(`[data-uid="${crema.uid}"]`);
   const r = plateSlot.getBoundingClientRect();
   let b = null;
   try {
@@ -1353,11 +1483,12 @@ $$('#steps-list .step').forEach((btn) => {
       spotlight([platePickerEl]);
       showToast(state.plateId ? 'Puedes cambiar de plato cuando quieras.' : 'Elige un plato de 2 a 5 divisiones.');
     } else if (step === 1) {
-      setPanTab('fondos', { silent: true });
+      setPanTab(PAN_TABS.find((c) => catOf(c).main) || PAN_TABS[0], { silent: true });
       spotlight([...panEls.values()]);
       showToast('Lleva un fondo a la división grande del plato.');
     } else if (step === 2) {
-      setPanTab(panTab === 'bases' ? 'guarniciones' : 'bases', { silent: true });
+      const sides = PAN_TABS.filter((c) => !catOf(c).main);
+      setPanTab(sides[(sides.indexOf(panTab) + 1) % sides.length] || PAN_TABS[0], { silent: true });
       spotlight([...panEls.values()]);
       showToast('Completa las divisiones con bases y guarniciones.');
     } else {
@@ -1374,83 +1505,148 @@ undoBtn.addEventListener('click', performUndo);
 // ------------------------------------------------------------
 // Cajones del menú superior (Carta, Entradas y postres, Bebidas)
 // ------------------------------------------------------------
+// La carta ocupa toda la pantalla (antes era un desplegable). Entradas y Bebidas abren la misma
+// carta en su sección. Desde aquí también se sirve, se agregan cremas y extras.
+const cartaEl = $('#carta');
+const cartaBody = $('#carta-body');
+const cartaChips = $('#carta-chips');
+
 function closeNavPopover() {
+  if (!activeNavDrawer) return;
   activeNavDrawer = null;
-  navPopover.classList.remove('open');
+  cartaEl.classList.remove('show');
+  setTimeout(() => {
+    if (!activeNavDrawer) cartaEl.hidden = true;
+  }, 220);
   $$('.nav-link').forEach((l) => {
     l.classList.toggle('active', l.dataset.nav === 'build');
     if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', 'false');
   });
 }
 
+function cartaSections() {
+  const secs = PAN_TABS.map((c) => ({ id: c, title: catName(c), note: catOf(c).main ? 'Va en la división grande' : 'Por porción', kind: 'portion' }));
+  secs.push({ id: 'cremas', title: 'Cremas', note: 'Gratis · hasta 2 de cada una', kind: 'crema' });
+  SHELF_TABS.forEach((c) => secs.push({ id: c, title: catName(c), note: 'Van en la caja', kind: 'extra' }));
+  return secs.filter((s) => itemsOf(s.id).length);
+}
+
 function openNavPopover(tab) {
-  if (activeNavDrawer === tab) return closeNavPopover();
   toggleHowPopover(false);
+  const target = tab === 'entradas' ? 'entradas' : tab === 'drinks' ? SHELF_TABS.find((c) => DRINK_CATS.includes(c)) || 'bebidas' : null;
   activeNavDrawer = tab;
-  renderNavPopover(tab);
-  navPopover.classList.add('open');
+  renderNavPopover();
+  cartaEl.hidden = false;
+  requestAnimationFrame(() => cartaEl.classList.add('show'));
   $$('.nav-link').forEach((l) => {
     l.classList.toggle('active', l.dataset.nav === tab);
     if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', String(l.dataset.nav === tab));
   });
+  const sec = target && cartaBody.querySelector(`[data-sec="${target}"]`);
+  cartaBody.scrollTop = sec ? sec.offsetTop - 8 : 0;
+  cartaBody.dispatchEvent(new Event('scroll'));
+  setTimeout(() => $('#carta-close').focus({ preventScroll: true }), 60);
 }
 
-function rowInfo(item) {
-  return `<div class="np-info">
-      <img class="np-thumb" src="${esc(item.image)}" alt="" />
-      <span class="np-name">${esc(item.name)}</span>
-      <span class="np-price">${shortSoles(item.price)}</span>
-    </div>`;
-}
-
-function qtyRow(item) {
-  const qty = state.extras[item.id] || 0;
-  return `<div class="np-row">${rowInfo(item)}
-      <div class="np-qty-wrap">
-        ${qty > 0 ? `<button type="button" class="np-qty-btn" data-dec="${item.id}" aria-label="Quitar un ${esc(item.name)}">−</button><span class="np-qty-val">${qty}</span>` : ''}
-        <button type="button" class="np-qty-btn" data-inc="${item.id}" aria-label="Agregar un ${esc(item.name)}">+</button>
-      </div>
-    </div>`;
-}
-
-function section(title, rows) {
-  return `<div class="np-sec"><div class="np-sec-title">${esc(title)}</div><div class="np-list">${rows}</div></div>`;
-}
-
-function renderNavPopover(tab) {
-  const titles = { menu: 'Carta del bufé', entradas: 'Entradas y postres', drinks: 'Bebidas' };
-  let body = '';
-  if (tab === 'menu') {
-    const counts = {};
-    state.portions.forEach((p) => (counts[p.itemId] = (counts[p.itemId] || 0) + 1));
-    body += PAN_TABS.map((c) =>
-      section(`${catName(c)} · por porción`, itemsOf(c).map((it) => `<div class="np-row">${rowInfo(it)}
-          <button type="button" class="np-action-btn ${counts[it.id] ? 'coral' : ''}" data-serve="${it.id}">${counts[it.id] ? `+ Servir (${counts[it.id]})` : '+ Servir'}</button>
-        </div>`).join('')),
-    ).join('');
-    const used = new Set(state.cremas.map((c) => c.id));
-    body += section('Cremas de la casa', itemsOf('cremas').map((it) => `<div class="np-row">${rowInfo(it)}
-        <button type="button" class="np-action-btn ${used.has(it.id) ? 'coral' : ''}" data-crema="${it.id}" ${used.has(it.id) ? 'disabled' : ''}>${used.has(it.id) ? 'En tu caja' : '+ Agregar'}</button>
-      </div>`).join(''));
-    body += SHELF_TABS.map((c) => section(catName(c), itemsOf(c).map(qtyRow).join(''))).join('');
-  } else if (tab === 'entradas') {
-    body = SIDE_CATS.map((c) => section(catName(c), itemsOf(c).map(qtyRow).join(''))).join('');
-  } else if (tab === 'drinks') {
-    body = DRINK_CATS.map((c) => section(catName(c), itemsOf(c).map(qtyRow).join(''))).join('');
+function cartaCard(item, kind, counts) {
+  const left = leftFor(item, state);
+  const soldOut = item.stockLeft != null && left <= 0 && kind !== 'crema';
+  let action = '';
+  let badge = '';
+  if (kind === 'portion') {
+    const n = counts[item.id] || 0;
+    if (n) badge = `<span class="cc-badge">×${n} en tu plato</span>`;
+    action = `<button type="button" class="cc-btn ${n ? 'on' : ''}" data-serve="${item.id}" ${soldOut ? 'disabled' : ''}>${soldOut ? 'Agotado' : n ? '+ Otra porción' : '+ Servir'}</button>`;
+  } else if (kind === 'crema') {
+    const n = cremaCount(item.id);
+    const full = n >= MAX_SAME_CREMA;
+    if (n) badge = `<span class="cc-badge">×${n} en tu caja</span>`;
+    action = `<button type="button" class="cc-btn ${n ? 'on' : ''}" data-crema="${item.id}" ${full ? 'disabled' : ''}>${full ? 'Máximo 2' : n ? '+ Otra' : '+ Agregar'}</button>`;
+  } else {
+    const q = state.extras[item.id] || 0;
+    action = q
+      ? `<div class="cc-qty"><button type="button" data-dec="${item.id}" aria-label="Quitar un ${esc(item.name)}">−</button><span>${q}</span><button type="button" data-inc="${item.id}" aria-label="Agregar otro ${esc(item.name)}" ${soldOut ? 'disabled' : ''}>+</button></div>`
+      : `<button type="button" class="cc-btn" data-inc="${item.id}" ${soldOut ? 'disabled' : ''}>${soldOut ? 'Agotado' : '+ Agregar'}</button>`;
   }
-
-  navPopover.innerHTML = `
-    <div class="np-head">
-      <h3>${titles[tab] || 'Carta'}</h3>
-      <button type="button" class="np-close" id="np-close-btn" aria-label="Cerrar">×</button>
-    </div>${body}`;
-
-  navPopover.querySelector('#np-close-btn').addEventListener('click', closeNavPopover);
-  navPopover.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => quickServe(b.dataset.serve)));
-  navPopover.querySelectorAll('[data-crema]').forEach((b) => b.addEventListener('click', () => quickCrema(b.dataset.crema)));
-  navPopover.querySelectorAll('[data-inc]').forEach((b) => b.addEventListener('click', () => { ensureBuilderReady(); adjustExtra(b.dataset.inc, 1); }));
-  navPopover.querySelectorAll('[data-dec]').forEach((b) => b.addEventListener('click', () => adjustExtra(b.dataset.dec, -1)));
+  const low = !soldOut && item.stockLeft != null && left <= 5 ? `<span class="cc-low">Quedan ${left}</span>` : '';
+  const img = kind === 'portion' ? item.portionImage || item.image : item.image;
+  return `<article class="cc ${soldOut ? 'sold' : ''}">
+      <div class="cc-img"><img src="${esc(img)}" alt="" loading="lazy" decoding="async" />${badge}${low}</div>
+      <div class="cc-info">
+        <h4>${esc(item.name)}</h4>
+        <span class="cc-price ${item.price === 0 ? 'free' : ''}">${item.price === 0 ? 'Gratis' : shortSoles(item.price)}</span>
+      </div>
+      ${action}
+    </article>`;
 }
+
+function renderNavPopover() {
+  const counts = {};
+  state.portions.forEach((p) => (counts[p.itemId] = (counts[p.itemId] || 0) + 1));
+  const secs = cartaSections();
+  const plate = currentPlate();
+  const intro = `<p class="carta-intro">${
+    plate
+      ? `Tu plato: <strong>${esc(plate.name)}</strong> · ${plate.zones.length - state.portions.length} división(es) libre(s).`
+      : 'Al servir la primera porción te damos un plato de 4 divisiones; puedes cambiarlo cuando quieras.'
+  }</p>`;
+  const scroll = cartaBody.scrollTop;
+  cartaBody.innerHTML =
+    intro +
+    secs
+      .map(
+        (s) => `<section class="carta-sec" data-sec="${s.id}" aria-labelledby="cs-${s.id}">
+          <div class="carta-sec-head"><h3 id="cs-${s.id}">${esc(s.title)}</h3><span>${esc(s.note)}</span></div>
+          <div class="carta-grid">${itemsOf(s.id).map((it) => cartaCard(it, s.kind, counts)).join('')}</div>
+        </section>`,
+      )
+      .join('');
+  cartaBody.scrollTop = scroll;
+  if (cartaChips.dataset.n !== String(secs.length)) {
+    cartaChips.dataset.n = String(secs.length);
+    cartaChips.innerHTML = secs.map((s) => `<button type="button" class="carta-chip" data-go="${s.id}">${esc(s.title)}</button>`).join('');
+  }
+  const n = state.portions.length + state.cremas.length + Object.values(state.extras).reduce((a, b) => a + b, 0);
+  $('#carta-count').textContent = n ? `${n} ${n === 1 ? 'cosa' : 'cosas'} en tu pedido` : 'Tu pedido está vacío';
+  $('#carta-sum').textContent = formatSoles(calcSubtotal(state, idx));
+}
+
+cartaChips.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  const sec = b && cartaBody.querySelector(`[data-sec="${b.dataset.go}"]`);
+  if (sec) cartaBody.scrollTo({ top: sec.offsetTop - 8, behavior: 'smooth' });
+});
+cartaBody.addEventListener('scroll', () => {
+  const top = cartaBody.scrollTop + 40;
+  let cur = cartaBody.querySelector('.carta-sec')?.dataset.sec || null;
+  cartaBody.querySelectorAll('.carta-sec').forEach((s) => {
+    if (s.offsetTop <= top) cur = s.dataset.sec;
+  });
+  cartaChips.querySelectorAll('.carta-chip').forEach((c) => {
+    const on = c.dataset.go === cur;
+    if (on && !c.classList.contains('on')) c.scrollIntoView({ block: 'nearest', inline: 'center' });
+    c.classList.toggle('on', on);
+  });
+});
+cartaBody.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.serve) quickServe(b.dataset.serve);
+  else if (b.dataset.crema) quickCrema(b.dataset.crema);
+  else if (b.dataset.inc) {
+    ensureBuilderReady();
+    adjustExtra(b.dataset.inc, 1);
+  } else if (b.dataset.dec) adjustExtra(b.dataset.dec, -1);
+});
+$('#carta-close').addEventListener('click', closeNavPopover);
+$('#carta-go').addEventListener('click', () => {
+  closeNavPopover();
+  ensureBuilderReady();
+  renderUI();
+});
+cartaEl.addEventListener('click', (e) => {
+  if (e.target === cartaEl) closeNavPopover();
+});
 
 $$('.nav-link').forEach((link) => {
   link.addEventListener('click', (e) => {
@@ -1473,14 +1669,7 @@ $$('.nav-link').forEach((link) => {
       return;
     }
     if (!state.opened) openBuilder(true);
-    if (nav === 'entradas') {
-      setShelfTab('entradas');
-      spotlight([...shelfEls.values()]);
-    }
-    if (nav === 'drinks') {
-      setShelfTab('gaseosas');
-      spotlight([...shelfEls.values()]);
-    }
+    if (activeNavDrawer === nav) return closeNavPopover();
     openNavPopover(nav);
   });
 });
@@ -1495,10 +1684,8 @@ howBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   toggleHowPopover();
 });
-navPopover.addEventListener('click', (e) => e.stopPropagation());
 document.addEventListener('click', (e) => {
   if (howPopover.classList.contains('open') && !e.target.closest('.how-wrap')) toggleHowPopover(false);
-  if (activeNavDrawer && !e.target.closest('#nav-popover') && !e.target.closest('.nav-link')) closeNavPopover();
 });
 
 // ------------------------------------------------------------
@@ -1534,9 +1721,10 @@ function buildReceiptLines() {
     const it = idx.items.get(id);
     if (it) lines.push({ label: qty > 1 ? `${it.name} ×${qty}` : it.name, price: formatSoles(it.price * qty) });
   });
-  state.cremas.forEach((c) => {
-    const it = idx.items.get(c.id);
-    if (it) lines.push({ label: `Crema de ${it.name.toLowerCase()}`, price: shortSoles(it.price), free: it.price === 0 });
+  [...new Set(state.cremas.map((c) => c.id))].forEach((id) => {
+    const it = idx.items.get(id);
+    const n = cremaCount(id);
+    if (it) lines.push({ label: `Crema de ${it.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, price: shortSoles(it.price * n), free: it.price === 0 });
   });
   Object.entries(state.extras).forEach(([id, qty]) => {
     const it = idx.items.get(id);
@@ -1661,10 +1849,37 @@ function openCheckout() {
   coErr.textContent = '';
   populateLocationSelect();
   updateCheckoutTotal();
+  fillFromAccount();
   checkoutOverlay.classList.add('show');
   syncBodyState();
-  setTimeout(() => coNameInput.focus(), 120);
+  const ready = coNameInput.value && coPhoneInput.value;
+  setTimeout(() => (ready ? placeOrderBtn : coNameInput).focus(), 120);
 }
+
+/** Con sesión iniciada el formulario se llena solo; sin sesión invita a crear cuenta. */
+function fillFromAccount() {
+  const u = getUser();
+  const box = $('#co-acct');
+  if (u) {
+    if (!coNameInput.value) coNameInput.value = u.name;
+    if (!coPhoneInput.value) coPhoneInput.value = u.phone;
+    if (u.location && u.deliveryMode === state.deliveryMode && [...coLocSelect.options].some((o) => o.value === u.location)) coLocSelect.value = u.location;
+    box.innerHTML = `<span class="co-acct-ava" aria-hidden="true">${esc(u.name.charAt(0).toUpperCase())}</span><span>Pidiendo como <strong>@${esc(u.username)}</strong> · tus datos ya están listos</span>`;
+    box.className = 'co-acct in';
+  } else {
+    box.innerHTML = `<span>¿Compras seguido? <button type="button" class="co-acct-link" id="co-acct-login">Inicia sesión</button> o <button type="button" class="co-acct-link" id="co-acct-reg">crea tu cuenta</button> y no vuelvas a escribir tus datos.</span>`;
+    box.className = 'co-acct out';
+    $('#co-acct-login').addEventListener('click', () => openAccount('login'));
+    $('#co-acct-reg').addEventListener('click', () => openAccount('register'));
+  }
+}
+
+onUserChange((u, reason) => {
+  if (state.checkoutOpen && !state.confirmed) fillFromAccount();
+  if (u && reason === 'registered') showToast(`¡Bienvenido(a), ${u.name.split(/\s+/)[0]}! Tu cuenta está lista.`);
+  else if (u && reason === 'logged') showToast(`¡Hola, ${u.name.split(/\s+/)[0]}!`);
+});
+initCuenta({ apiBase: API });
 
 function closeCheckout() {
   state.checkoutOpen = false;
@@ -1700,7 +1915,7 @@ coForm.addEventListener('submit', async (e) => {
   try {
     const res = await fetch(`${API}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({
         kind: 'bufe',
         name,
@@ -1717,6 +1932,7 @@ coForm.addEventListener('submit', async (e) => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       coErr.textContent = data.error || 'No se pudo hacer el pedido. Intenta de nuevo.';
+      if (data.stock) refreshStock(); // otro cliente se llevó las últimas porciones
       return;
     }
     order = data;
@@ -1727,6 +1943,8 @@ coForm.addEventListener('submit', async (e) => {
     placeOrderBtn.disabled = false;
   }
 
+  refreshStock(); // las bandejas bajan con lo que se acaba de pedir
+  refreshUser(); // la cuenta recuerda nombre, celular y local para la próxima
   state.confirmed = true;
   orderNumEl.textContent = `Pedido #${order.orderNumber}`;
   checkoutCard.classList.add('confirmed');
@@ -1755,6 +1973,43 @@ function resetEverything() {
 anotherBtn.addEventListener('click', resetEverything);
 
 // ------------------------------------------------------------
+// Porciones del día en vivo: si otros clientes piden, las bandejas se van vaciando
+// ------------------------------------------------------------
+const STOCK_POLL_MS = 30_000;
+async function refreshStock() {
+  try {
+    const res = await fetch(`${API}/menu`);
+    if (!res.ok) return;
+    const fresh = await res.json();
+    const sameShape =
+      fresh.categories.length === menu.categories.length &&
+      fresh.categories.every((c, i) => c.id === menu.categories[i].id && c.items.length === menu.categories[i].items.length);
+    if (!sameShape) {
+      // El dueño agregó o quitó productos: se avisa sin romper lo que el cliente está armando
+      if (!state.portions.length && !Object.keys(state.extras).length) window.location.reload();
+      return;
+    }
+    fresh.categories.forEach((c, i) =>
+      c.items.forEach((it, j) => {
+        const cur = menu.categories[i].items[j];
+        Object.assign(cur, { stockLeft: it.stockLeft, stockTotal: it.stockTotal, price: it.price, image: it.image, levels: it.levels });
+        const ix = idx.items.get(cur.id);
+        if (ix) Object.assign(ix, { stockLeft: it.stockLeft, stockTotal: it.stockTotal, price: it.price, image: it.image, levels: it.levels });
+      }),
+    );
+    renderUI();
+  } catch {
+    /* sin conexión: se intenta en la próxima vuelta */
+  }
+}
+setInterval(() => {
+  if (menu && document.visibilityState === 'visible') refreshStock();
+}, STOCK_POLL_MS);
+document.addEventListener('visibilitychange', () => {
+  if (menu && document.visibilityState === 'visible') refreshStock();
+});
+
+// ------------------------------------------------------------
 // Arranque: el menú viene de MySQL a través de /api/menu
 // ------------------------------------------------------------
 async function boot() {
@@ -1773,6 +2028,10 @@ async function boot() {
   idx = indexMenu(menu);
   deliveryLabel.textContent = `Delivery +${shortSoles(menu.deliveryFee)}`;
 
+  PAN_TABS = menu.categories.filter((c) => c.kind === 'porcion' && c.items.length).map((c) => c.id);
+  SHELF_TABS = menu.categories.filter((c) => c.kind === 'extra' && c.items.length).map((c) => c.id);
+  panTab = PAN_TABS[0];
+  shelfTab = SHELF_TABS[0];
   renderTabs(panTabsEl, PAN_TABS, panTab, (t) => setPanTab(t));
   renderTabs(shelfTabsEl, SHELF_TABS, shelfTab, (t) => setShelfTab(t));
   renderPans();

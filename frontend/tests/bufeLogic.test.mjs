@@ -14,7 +14,7 @@ import {
 
 const menu = {
   categories: [
-    { id: 'fondos', kind: 'porcion', items: [{ id: 'lomo', price: 14 }, { id: 'aji', price: 11 }] },
+    { id: 'fondos', kind: 'porcion', main: true, items: [{ id: 'lomo', price: 14 }, { id: 'aji', price: 11 }] },
     { id: 'bases', kind: 'porcion', items: [{ id: 'arroz', price: 3 }] },
     { id: 'guarniciones', kind: 'porcion', items: [{ id: 'criolla', price: 2 }, { id: 'huevo', price: 2.5 }] },
     { id: 'cremas', kind: 'crema', items: [{ id: 'rocoto', price: 0 }] },
@@ -96,4 +96,24 @@ test('precios cortos en soles', () => {
   assert.equal(shortSoles(14), 'S/ 14');
   assert.equal(shortSoles(2.5), 'S/ 2.50');
   assert.equal(shortSoles(0), 'Gratis');
+});
+
+test('la bandeja se va vaciando según las porciones que quedan', async () => {
+  const { stockLevel, trayImage, leftFor } = await import('../src/bufeLogic.js');
+  const arroz = { id: 'arroz', image: '/img/arroz.webp', levels: true, stockTotal: 10, stockLeft: 10 };
+  assert.equal(stockLevel({ ...arroz, stockTotal: null }), 'lleno'); // sin límite
+  assert.equal(stockLevel(arroz), 'lleno');
+  assert.equal(stockLevel(arroz, 5), 'medio');
+  assert.equal(stockLevel(arroz, 2), 'poco');
+  assert.equal(stockLevel(arroz, 0), 'vacio');
+  assert.equal(trayImage(arroz, 2), '/img/arroz_poco.webp');
+  assert.equal(trayImage({ ...arroz, levels: false }, 2), '/img/arroz.webp'); // sin fotos de niveles
+  // La foto que subió el dueño gana; los niveles que no subió siguen siendo automáticos
+  const conFoto = { ...arroz, levelImages: { vacio: '/up/arroz-vacio.webp' } };
+  assert.equal(trayImage(conFoto, 0), '/up/arroz-vacio.webp');
+  assert.equal(trayImage(conFoto, 5), '/img/arroz_medio.webp');
+  assert.equal(trayImage({ ...conFoto, levels: false }, 0), '/up/arroz-vacio.webp');
+  const st = { portions: [{ itemId: 'arroz' }, { itemId: 'arroz' }], extras: {} };
+  assert.equal(leftFor(arroz, st), 8);
+  assert.equal(leftFor({ ...arroz, stockLeft: null }, st), Infinity);
 });

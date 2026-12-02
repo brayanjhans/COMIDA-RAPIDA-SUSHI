@@ -40,6 +40,7 @@ export default defineConfig(({mode}) => {
         input: {
           bufe: path.resolve(root, 'index.html'),
           nikkei: path.resolve(root, 'nikkei.html'),
+          admin: path.resolve(root, 'admin.html'),
         },
       },
     },

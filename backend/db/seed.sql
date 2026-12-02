@@ -1,15 +1,27 @@
 -- Menú inicial del Bufé criollo con PRECIOS DE EJEMPLO en soles (S/).
 -- Usa INSERT IGNORE: solo carga lo que falta, así no pisa los cambios hechos luego desde el panel admin.
 
-INSERT IGNORE INTO menu_categories (id, name, kind, sort) VALUES
-  ('fondos',       'Fondos',       'porcion', 1),
-  ('bases',        'Bases',        'porcion', 2),
-  ('guarniciones', 'Guarniciones', 'porcion', 3),
-  ('cremas',       'Cremas',       'crema',   4),
-  ('entradas',     'Entradas',     'extra',   5),
-  ('bebidas',      'Refrescos',    'extra',   6),
-  ('gaseosas',     'Gaseosas',     'extra',   7),
-  ('postres',      'Postres',      'extra',   8);
+-- CÓMO AGREGAR MÁS COSAS (sin tocar el código):
+--  * Nueva sección de bandejas: una fila en menu_categories con kind = 'porcion'
+--    (main = 1 si sus platos van a la división grande, hot = 1 si humean).
+--    Sale sola como pestaña, en el orden de `sort`.
+--  * Nueva sección del estante (bebidas, postres…): kind = 'extra'.
+--  * Nuevo plato: una fila en menu_items con su categoría, precio, la imagen de la
+--    bandeja (image) y la de la porción vista desde arriba (portion_image).
+--    serve = 'pieza' si se sirve entero (pollo, huevo…), 'esparcido' si toma la forma
+--    de la división (arroces, guisos). hot = NULL usa lo de la categoría.
+--  * Si una sección tiene más de 8 platos, aparecen flechas para pasar de página.
+--  * available = 0 oculta un producto sin borrarlo.
+INSERT IGNORE INTO menu_categories (id, name, kind, main, hot, sort) VALUES
+  ('bases',        'Bases',        'porcion', 0, 1, 1),
+  ('fondos',       'Fondos',       'porcion', 1, 1, 2),
+  ('marinos',      'Marinos',      'porcion', 1, 0, 3),
+  ('guarniciones', 'Guarniciones', 'porcion', 0, 0, 4),
+  ('cremas',       'Cremas',       'crema',   0, 0, 5),
+  ('entradas',     'Entradas',     'extra',   0, 0, 6),
+  ('bebidas',      'Refrescos',    'extra',   0, 0, 7),
+  ('gaseosas',     'Gaseosas',     'extra',   0, 0, 8),
+  ('postres',      'Postres',      'extra',   0, 0, 9);
 
 INSERT IGNORE INTO menu_items (id, category_id, name, price, icon, image, portion_image, color, sort) VALUES
   -- Fondos
@@ -30,6 +42,14 @@ INSERT IGNORE INTO menu_items (id, category_id, name, price, icon, image, portio
   ('yuca_frita',       'bases', 'Yuca frita',         4.00, '🍟', '/img/bufe/bandejas/yuca_frita.webp',       '/img/bufe/porciones/yuca_frita.webp',       NULL, 6),
   ('camote',           'bases', 'Camote',             3.00, '🍠', '/img/bufe/bandejas/camote.webp',           '/img/bufe/porciones/camote.webp',           NULL, 7),
   ('platano_frito',    'bases', 'Plátano frito',      4.00, '🍌', '/img/bufe/bandejas/platano_frito.webp',    '/img/bufe/porciones/platano_frito.webp',    NULL, 8),
+  -- Marinos (hot y serve se ajustan abajo)
+  ('ceviche_pescado',     'marinos', 'Ceviche de pescado',     18.00, '🐟', '/img/bufe/bandejas/ceviche_pescado.webp',     '/img/bufe/porciones/ceviche_pescado.webp',     NULL, 1),
+  ('ceviche_mixto',       'marinos', 'Ceviche mixto',          22.00, '🦐', '/img/bufe/bandejas/ceviche_mixto.webp',       '/img/bufe/porciones/ceviche_mixto.webp',       NULL, 2),
+  ('arroz_con_mariscos',  'marinos', 'Arroz con mariscos',     18.00, '🥘', '/img/bufe/bandejas/arroz_con_mariscos.webp',  '/img/bufe/porciones/arroz_con_mariscos.webp',  NULL, 3),
+  ('jalea',               'marinos', 'Jalea',                  24.00, '🦑', '/img/bufe/bandejas/jalea.webp',               '/img/bufe/porciones/jalea.webp',               NULL, 4),
+  ('chicharron_pescado',  'marinos', 'Chicharrón de pescado',  18.00, '🐠', '/img/bufe/bandejas/chicharron_pescado.webp',  '/img/bufe/porciones/chicharron_pescado.webp',  NULL, 5),
+  ('sudado_pescado',      'marinos', 'Sudado de pescado',      20.00, '🍲', '/img/bufe/bandejas/sudado_pescado.webp',      '/img/bufe/porciones/sudado_pescado.webp',      NULL, 6),
+  ('tiradito',            'marinos', 'Tiradito',               18.00, '🐟', '/img/bufe/bandejas/tiradito.webp',            '/img/bufe/porciones/tiradito.webp',            NULL, 7),
   -- Guarniciones
   ('salsa_criolla',    'guarniciones', 'Salsa criolla',       2.00, '🧅', '/img/bufe/bandejas/salsa_criolla.webp',    '/img/bufe/porciones/salsa_criolla.webp',    NULL, 1),
   ('choclo',           'guarniciones', 'Choclo',              3.00, '🌽', '/img/bufe/bandejas/choclo.webp',           '/img/bufe/porciones/choclo.webp',           NULL, 2),
@@ -94,3 +114,26 @@ ON DUPLICATE KEY UPDATE zones = VALUES(zones);
 DELETE FROM menu_items WHERE id IN ('aji_amarillo', 'huacatay');
 UPDATE menu_items SET portion_image = '/img/bufe/cremas/pote_huancaina.webp' WHERE id = 'huancaina';
 UPDATE menu_items SET portion_image = '/img/bufe/cremas/pote_rocoto.webp' WHERE id = 'rocoto';
+
+-- Nuevo orden de las pestañas (Bases, Fondos, Marinos, Guarniciones) y qué secciones
+-- van a la división grande / humean, para bases creadas antes de estas columnas.
+UPDATE menu_categories SET sort = 1, main = 0, hot = 1 WHERE id = 'bases' AND sort = 2;
+UPDATE menu_categories SET sort = 2, main = 1, hot = 1 WHERE id = 'fondos' AND sort = 1;
+UPDATE menu_categories SET sort = 4 WHERE id = 'guarniciones' AND sort = 3;
+UPDATE menu_categories SET sort = 5 WHERE id = 'cremas'   AND sort = 4;
+UPDATE menu_categories SET sort = 6 WHERE id = 'entradas' AND sort = 5;
+UPDATE menu_categories SET sort = 7 WHERE id = 'bebidas'  AND sort = 6;
+UPDATE menu_categories SET sort = 8 WHERE id = 'gaseosas' AND sort = 7;
+UPDATE menu_categories SET sort = 9 WHERE id = 'postres'  AND sort = 8;
+
+-- Platos que se sirven enteros (no toman la forma de la división)
+UPDATE menu_items SET serve = 'pieza'
+ WHERE id IN ('pollo_a_la_brasa', 'chicharron', 'tacu_tacu', 'huevo_frito', 'choclo', 'tamal', 'causa',
+              'camote', 'papa_sancochada', 'platano_frito', 'yuca_frita', 'papa_huancaina', 'ocopa',
+              'jalea', 'chicharron_pescado', 'tiradito')
+   AND serve = 'esparcido';
+-- Marinos calientes (los ceviches y el tiradito son fríos)
+UPDATE menu_items SET hot = 1 WHERE id IN ('arroz_con_mariscos', 'jalea', 'chicharron_pescado', 'sudado_pescado') AND hot IS NULL;
+
+-- Las bandejas del menú original ya traen sus fotos vaciándose (_medio/_poco/_vacio)
+UPDATE menu_items SET levels = 1 WHERE image LIKE '/img/bufe/bandejas/%' AND levels = 0;

@@ -63,13 +63,14 @@ test('Nikkei: rechaza datos inválidos', () => {
 // ---------------- Bufé criollo ----------------
 const menu = buildMenu(
   [
-    { id: 'fondos', name: 'Fondos', kind: 'porcion' },
+    { id: 'fondos', name: 'Fondos', kind: 'porcion', main: 1, hot: 1 },
     { id: 'bases', name: 'Bases', kind: 'porcion' },
     { id: 'cremas', name: 'Cremas', kind: 'crema' },
     { id: 'gaseosas', name: 'Gaseosas', kind: 'extra' },
   ],
   [
     { id: 'lomo_saltado', category_id: 'fondos', name: 'Lomo saltado', price: '14.00' },
+    { id: 'ceviche', category_id: 'fondos', name: 'Ceviche', price: '18.00', serve: 'esparcido', hot: 0 },
     { id: 'arroz_blanco', category_id: 'bases', name: 'Arroz blanco', price: '3.00' },
     { id: 'aji_amarillo', category_id: 'cremas', name: 'Ají amarillo', price: '0.00' },
     { id: 'inca_kola', category_id: 'gaseosas', name: 'Inca Kola', price: '3.50' },
@@ -100,6 +101,8 @@ test('Bufé: cobra por porción, cremas gratis y extras por cantidad', () => {
   const arroz = r.order.items.find((it) => it.id === 'arroz_blanco');
   assert.equal(arroz.quantity, 2);
   assert.equal(r.order.items.filter((it) => it.type === 'crema').length, 1);
+  // la misma crema dos veces = una línea con 2 potecitos
+  assert.equal(r.order.items.find((it) => it.type === 'crema').quantity, 2);
   assert.equal(r.order.items[0].type, 'plate');
 });
 
@@ -120,4 +123,33 @@ test('Bufé: rechaza platos, divisiones y productos inválidos', () => {
   assert.equal(validateBufeOrder({ ...bufe, extras: { lomo_saltado: 1 } }, index).ok, false);
   assert.equal(validateBufeOrder({ ...bufe, extras: { inca_kola: 1.5 } }, index).ok, false);
   assert.equal(validateBufeOrder({ ...bufe, cremas: ['mostaza'] }, index).ok, false);
+  // máximo 2 potecitos de la misma crema
+  assert.equal(validateBufeOrder({ ...bufe, cremas: ['aji_amarillo', 'aji_amarillo', 'aji_amarillo'] }, index).ok, false);
+});
+
+test('Menú configurable: la categoría decide principal y caliente, el producto puede cambiarlo', () => {
+  const fondos = menu.categories.find((c) => c.id === 'fondos');
+  assert.equal(fondos.main, true);
+  assert.equal(fondos.items.find((it) => it.id === 'lomo_saltado').hot, true);
+  assert.equal(fondos.items.find((it) => it.id === 'ceviche').hot, false);
+  assert.equal(fondos.items[0].serve, 'esparcido');
+});
+
+test('Bufé: no deja pedir más porciones de las que quedan', () => {
+  const m = buildMenu(
+    [{ id: 'fondos', name: 'Fondos', kind: 'porcion', main: 1 }, { id: 'bases', name: 'Bases', kind: 'porcion' }],
+    [
+      { id: 'lomo_saltado', category_id: 'fondos', name: 'Lomo saltado', price: '14.00', stock_total: 10, stock_left: 1 },
+      { id: 'arroz_blanco', category_id: 'bases', name: 'Arroz blanco', price: '3.00', stock_total: 10, stock_left: 0 },
+    ],
+    [{ id: 'plato_3', name: 'Plato', short_name: '3', price: '0', zones: '[{},{},{}]' }],
+  );
+  const ix = indexMenu(m);
+  assert.equal(m.categories[0].items[0].stockLeft, 1);
+  const order = { ...customer, plateId: 'plato_3', cremas: [], extras: {} };
+  assert.equal(validateBufeOrder({ ...order, portions: [{ itemId: 'lomo_saltado', zone: 0 }] }, ix).ok, true);
+  const two = validateBufeOrder({ ...order, portions: [{ itemId: 'lomo_saltado', zone: 0 }, { itemId: 'lomo_saltado', zone: 1 }] }, ix);
+  assert.equal(two.ok, false);
+  assert.match(two.error, /Solo quedan 1/);
+  assert.match(validateBufeOrder({ ...order, portions: [{ itemId: 'arroz_blanco', zone: 0 }] }, ix).error, /Se acabó/);
 });

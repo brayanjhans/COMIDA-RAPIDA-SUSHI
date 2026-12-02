@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Panel del dueño — Poke Pal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Fredoka:wght@400;500;600;700&family=Lilita+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/admin.css" />
+</head>
+<body>
+  <!-- Entrada -->
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <p class="brand">POKE<br />PAL</p>
+      <h1>Panel del dueño</h1>
+      <p class="muted">Aquí armas la carta del bufé: secciones, platos, fotos y porciones del día.</p>
+      <label for="login-pass">Clave</label>
+      <input id="login-pass" type="password" autocomplete="current-password" required autofocus />
+      <p id="login-err" class="err" role="alert"></p>
+      <button type="submit" class="btn primary">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Panel -->
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <p class="brand small">POKE PAL</p>
+      <h1>Panel del dueño</h1>
+      <div class="top-actions">
+        <button id="reset-day" type="button" class="btn ghost" title="Vuelve a llenar todas las bandejas con las porciones del día">🌅 Nuevo día</button>
+        <a href="/" target="_blank" rel="noopener" class="btn ghost">Ver la tienda ↗</a>
+        <button id="logout" type="button" class="btn ghost">Salir</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="side" aria-label="Secciones de la carta">
+        <div id="cat-groups"></div>
+        <button id="new-cat" type="button" class="btn primary full">+ Nueva sección</button>
+      </aside>
+
+      <section class="main" aria-live="polite">
+        <div id="cat-head" class="cat-head"></div>
+        <div id="items" class="items"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Editor de producto / sección -->
+  <dialog id="dlg" class="dlg">
+    <form id="dlg-form" method="dialog" class="dlg-body"></form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/src/admin.js"></script>
+</body>
+</html>

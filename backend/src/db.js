@@ -13,6 +13,9 @@ export const pool = mysql.createPool({
   charset: 'utf8mb4',
 });
 
+/** Error de stock: el pedido no se guarda y se avisa al cliente qué se acabó. */
+export class StockError extends Error {}
+
 // Los números de pedido continúan la numeración que ya usaba la app (PP-2481, PP-2482, ...)
 const ORDER_NUMBER_OFFSET = 2480;
 
@@ -24,11 +27,12 @@ export async function saveOrder(order) {
 
     const [result] = await conn.execute(
       `INSERT INTO orders
-         (order_kind, customer_name, customer_phone, delivery_mode, location, tip_pct,
+         (order_kind, customer_id, customer_name, customer_phone, delivery_mode, location, tip_pct,
           subtotal, delivery_fee, tip_amount, total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.kind || 'nikkei',
+        order.customerId || null,
         order.name,
         order.phone,
         order.deliveryMode,
@@ -44,6 +48,21 @@ export async function saveOrder(order) {
     const orderId = result.insertId;
     const orderNumber = `PP-${ORDER_NUMBER_OFFSET + orderId}`;
     await conn.execute('UPDATE orders SET order_number = ? WHERE id = ?', [orderNumber, orderId]);
+
+    // Descuenta las porciones del día. Si otro cliente se llevó las últimas, se cancela todo.
+    for (const it of order.items) {
+      if (it.type !== 'portion' && it.type !== 'extra') continue;
+      const [r] = await conn.execute(
+        'UPDATE menu_items SET stock_left = stock_left - ? WHERE id = ? AND stock_left IS NOT NULL AND stock_left >= ?',
+        [it.quantity, it.id, it.quantity],
+      );
+      if (r.affectedRows === 0) {
+        const [[row]] = await conn.execute('SELECT stock_left FROM menu_items WHERE id = ?', [it.id]);
+        if (row && row.stock_left != null) {
+          throw new StockError(row.stock_left > 0 ? `Solo quedan ${row.stock_left} de ${it.name}.` : `Se acabó ${it.name}.`);
+        }
+      }
+    }
 
     await conn.query(
       'INSERT INTO order_items (order_id, item_type, item_id, item_name, unit_price, quantity) VALUES ?',

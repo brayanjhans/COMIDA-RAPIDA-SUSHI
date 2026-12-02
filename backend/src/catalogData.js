@@ -6,6 +6,8 @@ export function buildMenu(categoryRows, itemRows, plateRows) {
     id: c.id,
     name: c.name,
     kind: c.kind,
+    main: Boolean(c.main),
+    hot: Boolean(c.hot),
     items: itemRows
       .filter((it) => it.category_id === c.id)
       .map((it) => ({
@@ -16,6 +18,13 @@ export function buildMenu(categoryRows, itemRows, plateRows) {
         image: it.image,
         portionImage: it.portion_image,
         color: it.color,
+        serve: it.serve || 'esparcido',
+        hot: it.hot == null ? Boolean(c.hot) : Boolean(it.hot),
+        // null = sin límite de porciones
+        stockTotal: it.stock_total == null ? null : Number(it.stock_total),
+        stockLeft: it.stock_left == null ? null : Math.max(0, Number(it.stock_left)),
+        levels: Boolean(it.levels),
+        levelImages: customLevels(it),
       })),
   }));
 
@@ -39,4 +48,11 @@ export function indexMenu(menu) {
   }
   const plates = new Map(menu.plates.map((p) => [p.id, p]));
   return { items, plates };
+}
+
+/** Fotos de nivel que subió el dueño: { medio, poco, vacio } solo con las que existen. */
+export function customLevels(it) {
+  const out = {};
+  for (const l of ['medio', 'poco', 'vacio']) if (it[`level_${l}`]) out[l] = it[`level_${l}`];
+  return out;
 }

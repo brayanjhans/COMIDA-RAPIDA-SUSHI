@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { ALLOWED_TIPS, ASSETS, DELIVERY_FEE, LOCATIONS } from './menu.js';
 import { validateBufeOrder, validateOrder } from './orders.js';
-import { indexMenu, loadMenu } from './catalog.js';
-import { pingDb, saveOrder } from './db.js';
+import { indexMenu, invalidateMenu, loadMenu } from './catalog.js';
+import { pingDb, saveOrder, StockError } from './db.js';
+import { adminRouter, UPLOADS_DIR } from './admin.js';
+import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -17,8 +19,8 @@ app.use((req, res, next) => {
   if (req.headers.origin === config.corsOrigin) {
     res.setHeader('Access-Control-Allow-Origin', config.corsOrigin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -94,6 +96,13 @@ app.get('/api/menu', async (req, res) => {
   }
 });
 
+// Fotos subidas desde el panel admin (nombres con fecha: se pueden guardar en caché mucho tiempo)
+app.use('/api/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: true, fallthrough: false }));
+// Panel del dueño: categorías, platos, fotos y porciones del día
+app.use('/api/admin', adminRouter);
+// Cuentas de clientes (y entrada del dueño desde la tienda)
+app.use('/api/account', accountsRouter);
+
 app.post('/api/orders', async (req, res) => {
   let result;
   if (req.body && req.body.kind === 'bufe') {
@@ -108,10 +117,25 @@ app.post('/api/orders', async (req, res) => {
   }
   if (!result.ok) return res.status(400).json({ error: result.error });
 
+  // Si el cliente inició sesión, el pedido queda en su cuenta
+  let customer = null;
+  try {
+    customer = await customerFromRequest(req);
+  } catch (err) {
+    console.error('Error leyendo la sesión del cliente:', err.message);
+  }
+  result.order.customerId = customer?.id || null;
+
   let orderNumber;
   try {
     orderNumber = await saveOrder(result.order);
+    invalidateMenu(); // las bandejas se ven más vacías para el siguiente cliente
+    if (customer) await rememberCheckout(customer.id, result.order).catch((e) => console.error('Cuentas:', e.message));
   } catch (err) {
+    if (err instanceof StockError) {
+      invalidateMenu();
+      return res.status(409).json({ error: err.message, stock: true });
+    }
     console.error('Error guardando el pedido:', err.message);
     return res.status(500).json({ error: 'No se pudo guardar tu pedido. Intenta de nuevo.' });
   }

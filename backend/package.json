@@ -7,10 +7,12 @@
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "test": "node --test \"tests/*.test.mjs\"",
-    "db:init": "node --env-file-if-exists=.env src/initDb.js"
+    "db:init": "node --env-file-if-exists=.env src/initDb.js",
+    "bandejas:niveles": "node --env-file-if-exists=.env scripts/trayLevels.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "mysql2": "^3.26.0"
+    "mysql2": "^3.26.0",
+    "sharp": "^0.35.6"
   }
 }

@@ -104,6 +104,22 @@ export function validateOrder(body) {
  *
  * body: { plateId, portions: [{ itemId, zone }], cremas: [id], extras: { id: qty }, ...cliente }
  */
+export const MAX_SAME_CREMA = 2;
+
+/** Revisa que queden porciones suficientes (stockLeft null = sin límite). */
+function checkStock(portions, extras, index) {
+  const want = new Map();
+  for (const p of portions) want.set(p.itemId, (want.get(p.itemId) || 0) + 1);
+  for (const [id, qty] of Object.entries(extras)) want.set(id, (want.get(id) || 0) + qty);
+  for (const [id, qty] of want) {
+    const it = index.items.get(id);
+    if (it && it.stockLeft != null && qty > it.stockLeft) {
+      return it.stockLeft === 0 ? `Se acabó ${it.name}.` : `Solo quedan ${it.stockLeft} de ${it.name}.`;
+    }
+  }
+  return null;
+}
+
 export function validateBufeOrder(body, index) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'Pedido inválido.' };
   const c = validateCustomer(body);
@@ -125,10 +141,13 @@ export function validateBufeOrder(body, index) {
     usedZones.add(p.zone);
   }
 
-  const cremas = Array.isArray(body.cremas) ? [...new Set(body.cremas)] : [];
+  const cremas = Array.isArray(body.cremas) ? body.cremas : [];
+  const cremaCounts = new Map();
   for (const id of cremas) {
     const item = index.items.get(id);
     if (!item || item.kind !== 'crema') return { ok: false, error: 'Crema desconocida.' };
+    cremaCounts.set(id, (cremaCounts.get(id) || 0) + 1);
+    if (cremaCounts.get(id) > MAX_SAME_CREMA) return { ok: false, error: `Máximo ${MAX_SAME_CREMA} potecitos de la misma crema.` };
   }
 
   const extras = {};
@@ -140,15 +159,17 @@ export function validateBufeOrder(body, index) {
   }
 
   const items = [{ type: 'plate', id: plate.id, name: plate.name, unitPrice: plate.price, quantity: 1 }];
+  const err = checkStock(portions, extras, index);
+  if (err) return { ok: false, error: err };
   const portionCounts = new Map();
   for (const p of portions) portionCounts.set(p.itemId, (portionCounts.get(p.itemId) || 0) + 1);
   for (const [id, qty] of portionCounts) {
     const it = index.items.get(id);
     items.push({ type: 'portion', id, name: it.name, unitPrice: it.price, quantity: qty });
   }
-  for (const id of cremas) {
+  for (const [id, qty] of cremaCounts) {
     const it = index.items.get(id);
-    items.push({ type: 'crema', id, name: `Crema de ${it.name.toLowerCase()}`, unitPrice: it.price, quantity: 1 });
+    items.push({ type: 'crema', id, name: `Crema de ${it.name.toLowerCase()}`, unitPrice: it.price, quantity: qty });
   }
   for (const [id, qty] of Object.entries(extras)) {
     const it = index.items.get(id);
