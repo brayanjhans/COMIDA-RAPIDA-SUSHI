@@ -11,6 +11,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Courier+Prime:wght@400;700&family=Fredoka:wght@400;500;600;700&family=Lilita+One&display=swap" rel="stylesheet" />
+  <link rel="preload" as="image" href="/api/assets/bg" fetchpriority="high" />
+  <link rel="preload" as="image" href="/api/assets/bxc" />
+  <link rel="preload" as="image" href="/api/assets/bxo" />
   <link rel="stylesheet" href="/src/escena.css" />
   <link rel="stylesheet" href="/src/bufe.css" />
 </head>
@@ -95,6 +98,7 @@
         <div id="cremas-layer"></div>
         <div id="garnish-layer"></div>
       </div>
+      <div id="potes-layer" aria-label="Cremas en potecitos"></div>
       <div id="right-comp" data-testid="right-comp" role="region" aria-label="Entradas, bebidas y postres">
         <div id="menu-card">
           <div class="mc-title">Bufé criollo</div>
@@ -102,6 +106,12 @@
         </div>
         <div id="extras-grid"></div>
       </div>
+    </div>
+
+    <!-- Cajita extra: aparece cuando la caja ya tiene 4 extras y piden más -->
+    <div id="mini-box" data-testid="mini-box" role="region" aria-label="Cajita de extras" aria-hidden="true">
+      <div id="mini-box-spr"></div>
+      <div id="mini-grid"></div>
     </div>
 
     <!-- Estante de la derecha: entradas, refrescos, gaseosas y postres -->

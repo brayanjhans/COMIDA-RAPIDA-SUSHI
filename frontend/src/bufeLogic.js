@@ -110,8 +110,7 @@ export function randomPlate(menu, rng = Math.random) {
     portions.push({ zone: z, itemId: sides.shift().id });
   }
   const crema = pick(byCat('cremas'));
-  const main = plate.zones[0];
-  const cremas = crema ? [{ id: crema.id, nx: main.x + main.w * 0.28, ny: main.y - main.h * 0.22 }] : [];
+  const cremas = crema ? [{ id: crema.id }] : [];
   const drinks = byCat('gaseosas');
   const extras = drinks.length ? { [pick(drinks).id]: 1 } : {};
   return { plateId: plate.id, portions, cremas, extras };

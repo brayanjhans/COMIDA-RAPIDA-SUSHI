@@ -51,10 +51,13 @@ const plateImgWrap = $('#plate-img-wrap');
 const zonesLayer = $('#zones-layer');
 const portionsLayer = $('#portions-layer');
 const cremasLayer = $('#cremas-layer');
+const potesLayer = $('#potes-layer');
 const garnishLayer = $('#garnish-layer');
 const rightCompEl = $('#right-comp');
 const menuCardEl = $('#menu-card');
 const extrasGrid = $('#extras-grid');
+const miniBoxEl = $('#mini-box');
+const miniGrid = $('#mini-grid');
 const toastEl = $('#toast');
 const totalDisplay = $('#total-display');
 const topBtn = $('#top-btn');
@@ -192,6 +195,17 @@ const boxMT = openBoxBuilt.layout.mt;
 const leftComp = { x: boxML + (330 - bx0) * kBox, y: boxMT + (223 - by0) * kBox, w: (1249 - 330) * kBox, h: (968 - 223) * kBox };
 const rightComp = { x: boxML + (1274 - bx0) * kBox, y: boxMT + (337 - by0) * kBox, w: (1757 - 1274) * kBox, h: (866 - 337) * kBox };
 Object.assign(rightCompEl.style, { left: U(rightComp.x), top: U(rightComp.y), width: U(rightComp.w), height: U(rightComp.h) });
+Object.assign(potesLayer.style, { left: U(leftComp.x), top: U(leftComp.y), width: U(leftComp.w), height: U(leftComp.h) });
+// Potecitos de crema: en las esquinas del compartimento del plato (fuera del plato)
+const POTE_SLOTS = [
+  { x: 0.1, y: 0.86 },
+  { x: 0.9, y: 0.86 },
+  { x: 0.1, y: 0.2 },
+  { x: 0.9, y: 0.2 },
+];
+
+// Cajita extra (imagen propia de un solo compartimento); los extras van sobre su base de papel
+$('#mini-box-spr').appendChild(imgEl('/img/bufe/otros/cajita.webp', ''));
 
 function layoutPlateSlot(aspect = 1) {
   let h = leftComp.h * 0.98;
@@ -353,15 +367,6 @@ function setShelfTab(id) {
   renderUI();
 }
 
-/** Etiqueta impresa de la crema: "AJÍ / AMARILLO" + "de la casa" */
-function bottleLabel(item) {
-  const label = document.createElement('span');
-  label.className = 'bottle-label';
-  const words = item.name.split(' ');
-  label.innerHTML = `${words.map(esc).join('<br />')}<small>de la casa</small>`;
-  return label;
-}
-
 function renderBottles() {
   bottlesLayer.innerHTML = '';
   itemsOf('cremas').slice(0, 4).forEach((item, i) => {
@@ -375,7 +380,6 @@ function renderBottles() {
     const wrap = document.createElement('div');
     wrap.className = 'bottle-spr-wrap';
     wrap.appendChild(imgEl(item.image, item.name));
-    wrap.appendChild(bottleLabel(item));
     const tag = document.createElement('span');
     tag.className = 'bottle-tag';
     tag.textContent = `${item.name} · S/ 0`;
@@ -477,6 +481,42 @@ function syncBodyState() {
   document.body.dataset.state = s;
 }
 
+// Montoncitos de comida para una división (posiciones en % del botón de la división).
+// z: división normalizada del plato; aspect: ancho/alto de la imagen del plato.
+function portionClumps(z, aspect, seed) {
+  let t = (Number(seed) || 1) * 9301 + 49297;
+  const rnd = () => ((t = (t * 9301 + 49297) % 233280) / 233280);
+  const zw = z.w; // en unidades del ancho del plato
+  const zh = z.h / aspect; // alto de la división en las mismas unidades
+  const short = Math.min(zw, zh);
+  const long = Math.max(zw, zh);
+  const horizontal = zw >= zh;
+  const ratio = long / short;
+  const n = ratio > 1.35 ? 2 : 1;
+  const d = short * (n > 1 ? 1.32 : 1.45); // diámetro del montón: desborda el hueco
+  const span = Math.max(0, Math.min(long - d * 0.85, d * 0.75)); // muy encimados: se lee como un solo montón
+  const clumps = [];
+  for (let i = 0; i < n; i++) {
+    const off = n === 1 ? 0 : -span / 2 + (span * i) / (n - 1);
+    clumps.push({ off, d, z: 1 + (i % 2) });
+  }
+  if (n > 1) clumps.push({ off: 0, d: d * 1.05, z: 4, top: true }); // uno al centro, encima: se ve colmado
+  return clumps.map((c, i) => {
+    const cx = horizontal ? 0.5 + c.off / zw : 0.5;
+    const cy = horizontal ? 0.5 : 0.5 + c.off / zh;
+    return {
+      left: cx * 100,
+      top: (cy - (c.top ? 0.06 : 0)) * 100,
+      w: (c.d / zw) * 100,
+      h: (c.d / zh) * 100,
+      z: c.z,
+      rot: Math.round((rnd() - 0.5) * 28),
+      scale: (0.94 + rnd() * 0.1).toFixed(3),
+      flip: i % 2 === 1,
+    };
+  });
+}
+
 function renderPlate(newUid = null) {
   const plate = currentPlate();
   plateSlot.classList.toggle('has-plate', Boolean(plate));
@@ -509,7 +549,9 @@ function renderPlate(newUid = null) {
     zonesLayer.appendChild(hint);
   });
 
-  // Porciones servidas: cada una ocupa su división
+  // Porciones servidas: cada división recibe un "montón" de comida que desborda un poco el hueco,
+  // como los ingredientes del Nikkei. Las divisiones alargadas reciben varios montoncitos encimados.
+  const aspect = plateAspect.get(plate.id) || 1;
   [...state.portions]
     .sort((a, b) => plate.zones[a.zone].y - plate.zones[b.zone].y)
     .forEach((p) => {
@@ -523,11 +565,24 @@ function renderPlate(newUid = null) {
       Object.assign(btn.style, {
         left: `${z.x * 100}%`,
         top: `${z.y * 100}%`,
-        width: `${z.w * 104}%`,
-        height: `${z.h * 104}%`,
+        width: `${z.w * 100}%`,
+        height: `${z.h * 100}%`,
         zIndex: String(Math.round(z.y * 100)),
       });
-      btn.appendChild(imgEl(item.portionImage || item.image, item.name));
+      const src = item.portionImage || item.image;
+      portionClumps(z, aspect, p.uid ?? p.zone).forEach((c) => {
+        const img = imgEl(src, '');
+        img.classList.add('clump');
+        Object.assign(img.style, {
+          left: `${c.left}%`,
+          top: `${c.top}%`,
+          width: `${c.w}%`,
+          height: `${c.h}%`,
+          zIndex: String(c.z),
+          transform: `translate(-50%, -50%) rotate(${c.rot}deg) scale(${c.flip ? -c.scale : c.scale}, ${c.scale})`,
+        });
+        btn.appendChild(img);
+      });
       btn.addEventListener('click', (e) => {
         if (held || state.receiptOpen) return;
         e.stopPropagation();
@@ -536,19 +591,25 @@ function renderPlate(newUid = null) {
       portionsLayer.appendChild(btn);
     });
 
-  // Cremas
-  state.cremas.forEach((c) => {
+}
+
+/** Cremas servidas: cada una en su potecito, en una esquina del compartimento del plato. */
+function renderPotes(newId = null) {
+  potesLayer.innerHTML = '';
+  state.cremas.slice(0, POTE_SLOTS.length).forEach((c, i) => {
     const item = idx.items.get(c.id);
     if (!item) return;
-    const dot = document.createElement('button');
-    dot.type = 'button';
-    dot.className = 'crema-dot';
-    dot.style.left = `${c.nx * 100}%`;
-    dot.style.top = `${c.ny * 100}%`;
-    dot.style.setProperty('--c', item.color || '#f0a22e');
-    dot.setAttribute('aria-label', `Quitar crema de ${item.name}`);
-    dot.title = `Crema de ${item.name}`;
-    dot.addEventListener('click', (e) => {
+    const slot = POTE_SLOTS[i];
+    const pote = document.createElement('button');
+    pote.type = 'button';
+    pote.className = `pote${newId === c.id ? ' dropping' : ''}`;
+    pote.style.left = `${slot.x * 100}%`;
+    pote.style.top = `${slot.y * 100}%`;
+    pote.style.zIndex = String(Math.round(slot.y * 10) + 1);
+    pote.setAttribute('aria-label', `Quitar crema de ${item.name}`);
+    pote.title = `Crema de ${item.name} — clic para quitarla`;
+    pote.appendChild(imgEl(item.portionImage || item.image, item.name));
+    pote.addEventListener('click', (e) => {
       if (held || state.receiptOpen) return;
       e.stopPropagation();
       pushHistory();
@@ -556,47 +617,80 @@ function renderPlate(newUid = null) {
       renderUI();
       showToast(`Crema de ${item.name.toLowerCase()} retirada.`);
     });
-    cremasLayer.appendChild(dot);
+    potesLayer.appendChild(pote);
   });
+}
+
+const BOX_EXTRAS = 4; // la caja grande lleva hasta 4 productos
+const MINI_EXTRAS = 8; // la cajita lleva hasta 8 más
+
+function extraButton(id, qty) {
+  const item = idx.items.get(id);
+  if (!item) return null;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'extra-btn';
+  b.setAttribute('aria-label', `Quitar un ${item.name}`);
+  b.title = `${item.name} ×${qty} — clic para quitar uno`;
+  b.appendChild(imgEl(item.image, item.name));
+  const chip = document.createElement('span');
+  chip.className = 'count-chip';
+  chip.textContent = `×${qty}`;
+  b.appendChild(chip);
+  b.addEventListener('click', (e) => {
+    if (held || state.receiptOpen) return;
+    e.stopPropagation();
+    adjustExtra(id, -1);
+  });
+  return b;
 }
 
 function renderExtras() {
   const entries = Object.entries(state.extras).filter(([, q]) => q > 0);
   menuCardEl.classList.toggle('gone', entries.length > 0);
+
+  // Caja grande: los 4 primeros
   extrasGrid.innerHTML = '';
-  const visible = entries.length > 4 ? entries.slice(0, 3) : entries;
-  extrasGrid.dataset.n = String(Math.min(entries.length, 4));
-  visible.forEach(([id, qty]) => {
-    const item = idx.items.get(id);
-    if (!item) return;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'extra-btn';
-    b.setAttribute('aria-label', `Quitar un ${item.name}`);
-    b.title = `${item.name} ×${qty} — clic para quitar uno`;
-    b.appendChild(imgEl(item.image, item.name));
-    const chip = document.createElement('span');
-    chip.className = 'count-chip';
-    chip.textContent = `×${qty}`;
-    b.appendChild(chip);
-    b.addEventListener('click', (e) => {
-      if (held || state.receiptOpen) return;
-      e.stopPropagation();
-      adjustExtra(id, -1);
-    });
-    extrasGrid.appendChild(b);
+  const inBox = entries.slice(0, BOX_EXTRAS);
+  extrasGrid.dataset.n = String(inBox.length);
+  inBox.forEach(([id, qty]) => {
+    const b = extraButton(id, qty);
+    if (b) extrasGrid.appendChild(b);
   });
-  if (entries.length > 4) {
+
+  // Cajita: el resto (si no entra todo, el último hueco dice "+N")
+  const rest = entries.slice(BOX_EXTRAS);
+  const wasShown = miniBoxEl.classList.contains('show');
+  miniBoxEl.classList.toggle('show', rest.length > 0);
+  document.body.classList.toggle('has-mini-box', rest.length > 0);
+  miniBoxEl.setAttribute('aria-hidden', rest.length > 0 ? 'false' : 'true');
+  if (rest.length === 0) miniBoxEl.classList.remove('pop');
+  if (rest.length > 0 && !wasShown) {
+    miniBoxEl.classList.remove('pop');
+    void miniBoxEl.offsetWidth;
+    miniBoxEl.classList.add('pop');
+  }
+  miniGrid.innerHTML = '';
+  const overflow = rest.length > MINI_EXTRAS;
+  const inMini = overflow ? rest.slice(0, MINI_EXTRAS - 1) : rest;
+  miniGrid.dataset.rows = rest.length > 4 ? '2' : '1';
+  inMini.forEach(([id, qty]) => {
+    const b = extraButton(id, qty);
+    if (b) miniGrid.appendChild(b);
+  });
+  if (overflow) {
     const more = document.createElement('div');
     more.className = 'extra-more';
-    more.textContent = `+${entries.length - 3} más`;
-    extrasGrid.appendChild(more);
+    more.textContent = `+${rest.length - inMini.length}`;
+    more.title = 'Más productos: míralos en el recibo';
+    miniGrid.appendChild(more);
   }
 }
 
 function renderUI(newUid = null) {
   if (!menu) return;
   renderPlate(newUid);
+  renderPotes();
   renderExtras();
 
   // Bandejas usadas (con cuántas porciones)
@@ -655,8 +749,6 @@ function selectPlate(plateId, { silent = false } = {}) {
   const { kept, dropped } = remapPortions(state.portions, plate);
   state.plateId = plateId;
   state.portions = kept;
-  // Las cremas se quedan donde estaban mientras sigan dentro del plato
-  state.cremas = state.cremas.filter((c) => c.nx > 0.05 && c.nx < 0.95 && c.ny > 0.05 && c.ny < 0.95);
   plateSlot.classList.remove('squash');
   void plateSlot.offsetWidth;
   plateSlot.classList.add('squash');
@@ -713,15 +805,16 @@ function adjustExtra(id, delta, { toast = true } = {}) {
   if (toast) showToast(delta > 0 ? `${item.name} ×${next} · ${shortSoles(item.price)} c/u` : `${item.name} retirado.`);
 }
 
-function addCrema(item, nx, ny) {
+function addCrema(item) {
   if (state.cremas.some((c) => c.id === item.id)) {
-    showToast(`Ya le echaste ${item.name.toLowerCase()}. Clic en la gotita para quitarla.`);
+    showToast(`Ya tienes ${item.name.toLowerCase()}. Clic en el potecito para quitarlo.`);
     return false;
   }
   pushHistory();
-  state.cremas.push({ id: item.id, nx, ny });
+  state.cremas.push({ id: item.id });
   renderUI();
-  showToast(`Crema de ${item.name.toLowerCase()}, de cortesía.`);
+  renderPotes(item.id);
+  showToast(`Potecito de ${item.name.toLowerCase()}, de cortesía.`);
   return true;
 }
 
@@ -758,9 +851,8 @@ function quickCrema(itemId) {
   ensureBuilderReady();
   const item = idx.items.get(itemId);
   const plate = ensurePlate();
-  const main = plate.zones[0];
-  const n = state.cremas.length;
-  addCrema(item, main.x + main.w * (0.3 - n * 0.14), main.y - main.h * 0.2);
+  if (!plate || !item) return;
+  addCrema(item);
 }
 
 function applySurprise() {
@@ -825,10 +917,6 @@ function renderHeldVisual() {
   heldInner.style.width = `${w}px`;
   heldInner.style.height = `${h}px`;
   heldInner.appendChild(imgEl(src, ''));
-  if (held.kind === 'crema') {
-    heldInner.style.position = 'relative';
-    heldInner.appendChild(bottleLabel(held.item));
-  }
   heldEl.classList.add('active');
   positionHeld(pointer.x, pointer.y);
 }
@@ -857,8 +945,11 @@ function plateNorm(x, y) {
 }
 
 function overOpenBox(x, y) {
-  const r = openBoxEl.getBoundingClientRect();
-  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const inside = (el) => {
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+  return inside(openBoxEl) || (miniBoxEl.classList.contains('show') && inside(miniBoxEl));
 }
 
 function updateHoverGlows(x, y) {
@@ -872,8 +963,7 @@ function updateHoverGlows(x, y) {
     const zone = n.inRect ? zoneAt(plate, n.nx, n.ny) : -1;
     if (zone >= 0) zonesLayer.querySelector(`[data-zone="${zone}"]`)?.classList.add('target');
   } else if (held.kind === 'crema' && plate) {
-    const n = plateNorm(x, y);
-    plateSlot.classList.toggle('glow', n.inRect && zoneAt(plate, n.nx, n.ny) >= 0);
+    plateSlot.classList.toggle('glow', overOpenBox(x, y));
   } else if (held.kind === 'extra') {
     rightCompEl.classList.toggle('glow', overOpenBox(x, y));
   }
@@ -929,13 +1019,12 @@ function attemptDrop(x, y) {
   }
 
   if (prev.kind === 'crema') {
-    const n = plate ? plateNorm(x, y) : null;
     const rect = heldInner.getBoundingClientRect();
     clearHeldVisual();
-    if (n && n.inRect && zoneAt(plate, n.nx, n.ny) >= 0) {
-      addCrema(prev.item, n.nx, n.ny);
+    if (plate && overOpenBox(x, y)) {
+      addCrema(prev.item);
     } else {
-      showToast('Échala sobre el plato.');
+      showToast('Suéltala dentro de la caja: va en su potecito.');
     }
     flyBack(prev.item.image, rect, prev.sourceEl, -130);
     return;
@@ -1071,7 +1160,7 @@ $$('#steps-list .step').forEach((btn) => {
       showToast('Completa las divisiones con bases y guarniciones.');
     } else {
       spotlight([...bottleEls.values()]);
-      showToast('Toma una crema y échala sobre el plato. ¡Son gratis!');
+      showToast('Toma una crema y suéltala en la caja: va en su potecito. ¡Son gratis!');
     }
   });
 });
@@ -1139,7 +1228,7 @@ function renderNavPopover(tab) {
     ).join('');
     const used = new Set(state.cremas.map((c) => c.id));
     body += section('Cremas de la casa', itemsOf('cremas').map((it) => `<div class="np-row">${rowInfo(it)}
-        <button type="button" class="np-action-btn ${used.has(it.id) ? 'coral' : ''}" data-crema="${it.id}" ${used.has(it.id) ? 'disabled' : ''}>${used.has(it.id) ? 'En tu plato' : '+ Echar'}</button>
+        <button type="button" class="np-action-btn ${used.has(it.id) ? 'coral' : ''}" data-crema="${it.id}" ${used.has(it.id) ? 'disabled' : ''}>${used.has(it.id) ? 'En tu caja' : '+ Agregar'}</button>
       </div>`).join(''));
     body += SHELF_TABS.map((c) => section(catName(c), itemsOf(c).map(qtyRow).join(''))).join('');
   } else if (tab === 'entradas') {

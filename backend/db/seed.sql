@@ -40,10 +40,10 @@ INSERT IGNORE INTO menu_items (id, category_id, name, price, icon, image, portio
   ('tamal',            'guarniciones', 'Tamal',               5.00, '🫔', '/img/bufe/bandejas/tamal.webp',            '/img/bufe/porciones/tamal.webp',            NULL, 7),
   ('huevo_frito',      'guarniciones', 'Huevo frito',         2.50, '🍳', '/img/bufe/bandejas/huevo_frito.webp',      '/img/bufe/porciones/huevo_frito.webp',      NULL, 8),
   -- Cremas (gratis)
-  ('aji_amarillo', 'cremas', 'Ají amarillo', 0, NULL, '/img/bufe/cremas/aji_amarillo.webp', NULL, '#f0a22e', 1),
-  ('huacatay',     'cremas', 'Huacatay',     0, NULL, '/img/bufe/cremas/huacatay.webp',     NULL, '#6f9a35', 2),
-  ('huancaina',    'cremas', 'Huancaína',    0, NULL, '/img/bufe/cremas/huancaina.webp',    NULL, '#f1d27a', 3),
-  ('rocoto',       'cremas', 'Rocoto',       0, NULL, '/img/bufe/cremas/rocoto.webp',       NULL, '#d63a2c', 4),
+  ('aji_polleria', 'cremas', 'Ají de pollería', 0, NULL, '/img/bufe/cremas/aji_polleria.webp', '/img/bufe/cremas/pote_aji_polleria.webp', '#f2c230', 1),
+  ('crema_ocopa',  'cremas', 'Ocopa',        0, NULL, '/img/bufe/cremas/crema_ocopa.webp',  '/img/bufe/cremas/pote_crema_ocopa.webp',  '#9a9a3c', 2),
+  ('huancaina',    'cremas', 'Huancaína',    0, NULL, '/img/bufe/cremas/huancaina.webp',    '/img/bufe/cremas/pote_huancaina.webp',    '#f1d27a', 3),
+  ('rocoto',       'cremas', 'Rocoto',       0, NULL, '/img/bufe/cremas/rocoto.webp',       '/img/bufe/cremas/pote_rocoto.webp',       '#d63a2c', 4),
   -- Entradas
   ('ceviche',      'entradas', 'Ceviche',       15.00, '🐟', '/img/bufe/entradas/ceviche.webp',      NULL, NULL, 1),
   ('papa_rellena', 'entradas', 'Papa rellena',   6.00, '🥔', '/img/bufe/entradas/papa_rellena.webp', NULL, NULL, 2),
@@ -88,3 +88,9 @@ INSERT INTO plates (id, name, short_name, price, image, zones, sort) VALUES
   ('plato_ovalado_4', 'Fuente ovalada de 4 divisiones', 'Fuente', 0, '/img/bufe/platos/plato_ovalado_4.webp',
    '[{"x":0.3,"y":0.5,"w":0.35,"h":0.74},{"x":0.7,"y":0.23,"w":0.33,"h":0.21},{"x":0.7,"y":0.47,"w":0.33,"h":0.19},{"x":0.7,"y":0.74,"w":0.33,"h":0.23}]', 6)
 ON DUPLICATE KEY UPDATE zones = VALUES(zones);
+
+-- Cremas renombradas (Ají amarillo -> Ají de pollería, Huacatay -> Ocopa) y con potecito.
+-- Los INSERT IGNORE no tocan filas existentes, así que se actualizan aquí.
+DELETE FROM menu_items WHERE id IN ('aji_amarillo', 'huacatay');
+UPDATE menu_items SET portion_image = '/img/bufe/cremas/pote_huancaina.webp' WHERE id = 'huancaina';
+UPDATE menu_items SET portion_image = '/img/bufe/cremas/pote_rocoto.webp' WHERE id = 'rocoto';

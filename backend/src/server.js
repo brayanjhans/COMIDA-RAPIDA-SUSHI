@@ -1,4 +1,7 @@
 import express from 'express';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { ALLOWED_TIPS, ASSETS, DELIVERY_FEE, LOCATIONS } from './menu.js';
 import { validateBufeOrder, validateOrder } from './orders.js';
@@ -31,21 +34,48 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Proxy de imágenes: el navegador solo ve /api/assets/<clave>; la URL real del CDN queda en el servidor.
-app.get('/api/assets/:key', async (req, res) => {
-  const asset = Object.hasOwn(ASSETS, req.params.key) ? ASSETS[req.params.key] : null;
-  if (!asset) return res.status(404).json({ error: 'Imagen no encontrada' });
+// Cada imagen se descarga UNA vez y se guarda en backend/cache/assets; después se sirve desde el disco.
+const ASSET_CACHE_DIR = fileURLToPath(new URL('../cache/assets/', import.meta.url));
+const assetPending = new Map(); // clave -> promesa en curso (evita descargas duplicadas)
 
+function assetPath(key) {
+  return path.join(ASSET_CACHE_DIR, `${key}.webp`);
+}
+
+async function downloadAsset(key) {
+  const asset = ASSETS[key];
   const cdnUrl = config.assetCdnBase + asset.file;
   const upstream = config.imageOptimizerUrl
     ? `${config.imageOptimizerUrl}?default=1&output=webp&url=${encodeURIComponent(cdnUrl)}&w=${asset.w}&q=86`
     : cdnUrl;
+  const r = await fetch(upstream);
+  if (!r.ok) throw new Error(`Upstream ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  await mkdir(ASSET_CACHE_DIR, { recursive: true });
+  const tmp = `${assetPath(key)}.${process.pid}.tmp`;
+  await writeFile(tmp, buf);
+  await rename(tmp, assetPath(key));
+  return buf;
+}
 
+async function getAsset(key) {
   try {
-    const r = await fetch(upstream);
-    if (!r.ok) return res.status(502).json({ error: 'Upstream image error' });
-    res.setHeader('Content-Type', r.headers.get('content-type') || 'image/webp');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(Buffer.from(await r.arrayBuffer()));
+    return await readFile(assetPath(key));
+  } catch {
+    if (!assetPending.has(key)) {
+      assetPending.set(key, downloadAsset(key).finally(() => assetPending.delete(key)));
+    }
+    return assetPending.get(key);
+  }
+}
+
+app.get('/api/assets/:key', async (req, res) => {
+  if (!Object.hasOwn(ASSETS, req.params.key)) return res.status(404).json({ error: 'Imagen no encontrada' });
+  try {
+    const buf = await getAsset(req.params.key);
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.send(buf);
   } catch (err) {
     console.error('Asset proxy error:', err.message);
     res.status(502).json({ error: 'Upstream image error' });
@@ -98,6 +128,11 @@ app.post('/api/orders', async (req, res) => {
 
 app.listen(config.port, async () => {
   console.log(`Backend escuchando en http://localhost:${config.port}`);
+  // Precarga en segundo plano las imágenes que aún no están en el disco
+  Promise.allSettled(Object.keys(ASSETS).map(getAsset)).then((r) => {
+    const fallidas = r.filter((x) => x.status === 'rejected').length;
+    if (fallidas) console.error(`No se pudieron precargar ${fallidas} imágenes de la escena`);
+  });
   try {
     await pingDb();
     console.log(`Conectado a MySQL (${config.db.host}:${config.db.port}/${config.db.name})`);
