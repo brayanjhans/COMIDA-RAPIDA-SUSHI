@@ -1,5 +1,6 @@
 // Tienda: horario y pausa, formas de pago, cupones, reportes y ayuda con contraseñas.
 // storeRouter (público, /api/store) y storeAdminRouter (panel, /api/admin/store).
+import { limiter, waitText } from './rateLimit.js';
 import express from 'express';
 import { pool } from './db.js';
 import { dayRange } from './orderRules.js';
@@ -164,13 +165,12 @@ storeRouter.get('/', wrap(async (req, res) => {
 }));
 
 // Revisa un cupón mientras el cliente lo escribe (el descuento real se calcula al hacer el pedido)
-const couponTries = new Map(); // ip -> { n, at }: evita probar códigos al azar
+// Evita probar códigos al azar: 30 intentos cada 10 min por IP, sumando los de esta ruta y los
+// de los pedidos que traen cupón (POST /api/orders también lo usa)
+export const couponLimit = limiter({ max: 30, windowMs: 10 * 60_000 });
 storeRouter.post('/coupon', express.json({ limit: '1kb' }), wrap(async (req, res) => {
-  const t = couponTries.get(req.ip) || { n: 0, at: Date.now() };
-  if (Date.now() - t.at > 10 * 60_000) Object.assign(t, { n: 0, at: Date.now() });
-  if (++t.n > 30) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
-  couponTries.set(req.ip, t);
-  if (couponTries.size > 5000) couponTries.clear();
+  const lim = couponLimit.hit(req.ip);
+  if (!lim.ok) return res.status(429).set('Retry-After', String(lim.retryAfter)).json({ error: `Demasiados intentos con cupones. ${waitText(lim.retryAfter)}` });
   const subtotal = Number(req.body?.subtotal) || 0;
   const r = couponDiscount(await findCoupon(req.body?.code), subtotal);
   res.status(r.ok ? 200 : 400).json(r.ok ? { code: cleanCode(req.body.code), discount: r.discount, label: r.label } : { error: r.error });

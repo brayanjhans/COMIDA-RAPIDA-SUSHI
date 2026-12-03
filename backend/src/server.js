@@ -10,7 +10,8 @@ import { pingDb, saveOrder, StockError } from './db.js';
 import { courierRouter, newToken, trackRouter } from './tracking.js';
 import { adminRouter, UPLOADS_DIR } from './admin.js';
 import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
-import { applyCoupon, getSettings, storeRouter } from './store.js';
+import { applyCoupon, couponLimit, getSettings, storeRouter } from './store.js';
+import { limiter, waitText } from './rateLimit.js';
 import { checkSchedule, storeStatus } from './storeRules.js';
 import { cleanCart } from './repeatRules.js';
 import { pointsFor, redeem } from './loyaltyRules.js';
@@ -19,6 +20,20 @@ import { publicCombos } from './comboRules.js';
 
 const app = express();
 app.disable('x-powered-by');
+
+// Cabeceras de seguridad en todas las respuestas de la API (JSON e imágenes: nada que ejecutar)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  // Solo por HTTPS: el navegador recuerda usar siempre HTTPS (no tiene efecto en http://localhost)
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // Datos privados (panel, cuenta, seguimiento, repartidor): que no queden guardados en ningún caché
+  if (/^\/api\/(admin|account|courier|orders)(\/|$)/.test(req.path)) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '20kb' }));
 
 // CORS solo para el origen del frontend
@@ -34,8 +49,6 @@ app.use((req, res, next) => {
 });
 
 app.get('/api/health', async (req, res) => {
-  // Llenar las bandejas cada día a la hora que eligió el dueño
-  setInterval(() => maybeResetStock().catch((e) => console.error('Stock del día:', e.message)), 60_000);
   try {
     await pingDb();
     res.json({ ok: true, db: 'up' });
@@ -117,7 +130,23 @@ app.use('/api/account', accountsRouter);
 app.use('/api/orders', trackRouter);
 app.use('/api/courier', courierRouter);
 
+// Pedidos: evita que un bot llene la cocina de pedidos falsos y vacíe las bandejas.
+// - intentos (válidos o no): 30 cada 10 min por IP
+// - pedidos creados: 6 cada 15 min por IP (una familia pidiendo varias veces sigue pudiendo)
+const orderTries = limiter({ max: 30, windowMs: 10 * 60_000 });
+const ordersMade = limiter({ max: 6, windowMs: 15 * 60_000 });
+const tooMany = (res, lim, msg) => res.status(429).set('Retry-After', String(lim.retryAfter)).json({ error: `${msg} ${waitText(lim.retryAfter)}` });
+
 app.post('/api/orders', async (req, res) => {
+  const tries = orderTries.hit(req.ip);
+  if (!tries.ok) return tooMany(res, tries, 'Demasiados intentos seguidos.');
+  const made = ordersMade.check(req.ip);
+  if (!made.ok) return tooMany(res, made, 'Ya hiciste varios pedidos hace poco. Si necesitas algo más, escríbenos por WhatsApp.');
+  // Un cupón dentro del pedido cuenta como un intento de cupón (no se pueden probar códigos por aquí)
+  if (req.body?.couponCode) {
+    const lim = couponLimit.hit(req.ip);
+    if (!lim.ok) return tooMany(res, lim, 'Demasiados intentos con cupones.');
+  }
   // Fuera de horario o con la tienda en pausa no se reciben pedidos (salvo uno programado para cuando abramos)
   let scheduledFor = null;
   try {
@@ -187,6 +216,7 @@ app.post('/api/orders', async (req, res) => {
   let orderNumber;
   try {
     orderNumber = await saveOrder(result.order);
+    ordersMade.hit(req.ip);
     invalidateMenu(); // las bandejas se ven más vacías para el siguiente cliente
     if (customer) await rememberCheckout(customer.id, result.order).catch((e) => console.error('Cuentas:', e.message));
   } catch (err) {
@@ -218,6 +248,8 @@ app.post('/api/orders', async (req, res) => {
 
 app.listen(config.port, async () => {
   console.log(`Backend escuchando en http://localhost:${config.port}`);
+  // Llenar las bandejas cada día a la hora que eligió el dueño (un solo temporizador para todo el servidor)
+  setInterval(() => maybeResetStock().catch((e) => console.error('Stock del día:', e.message)), 60_000);
   // Precarga en segundo plano las imágenes que aún no están en el disco
   Promise.allSettled(Object.keys(ASSETS).map(getAsset)).then((r) => {
     const fallidas = r.filter((x) => x.status === 'rejected').length;

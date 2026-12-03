@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
+import {baseHeaders, productionHeaders} from './securityHeaders';
 
 const root = import.meta.dirname;
 
@@ -53,6 +54,8 @@ export default defineConfig(({mode}) => {
     server: {
       port,
       strictPort: true,
+      // Sin CSP en desarrollo (Vite inyecta scripts propios); la CSP completa se prueba con `npm run preview`
+      headers: baseHeaders,
       host: '0.0.0.0',
       // Las llamadas a /api se reenvían al backend
       proxy: {
@@ -63,6 +66,7 @@ export default defineConfig(({mode}) => {
     },
     preview: {
       port,
+      headers: productionHeaders(env),
       proxy: {
         '/api': backendUrl,
       },

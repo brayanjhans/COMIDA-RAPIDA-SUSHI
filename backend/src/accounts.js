@@ -8,6 +8,7 @@ import { pool } from './db.js';
 import { checkAdminPassword, issueAdminToken } from './admin.js';
 import { hashPassword, validateRegistration, verifyPassword } from './accountRules.js';
 import { useResetToken } from './store.js';
+import { limiter, lockout, waitText } from './rateLimit.js';
 
 const SESSION_DAYS = 30;
 
@@ -57,16 +58,10 @@ export async function rememberCheckout(customerId, { name, phone, deliveryMode, 
   }
 }
 
-// Intentos fallidos de clientes por IP (el dueño tiene su propio bloqueo)
-const failures = new Map();
-function blocked(ip) {
-  const f = failures.get(ip);
-  return f && f.until > Date.now();
-}
-function failed(ip) {
-  const n = (failures.get(ip)?.n || 0) + 1;
-  failures.set(ip, { n, until: n >= 8 ? Date.now() + 60_000 : 0 });
-}
+// Intentos fallidos de clientes por IP: 8 libres y después el bloqueo crece (el dueño tiene el suyo)
+const loginLock = lockout({ free: 8, capMs: 15 * 60_000 });
+// Crear cuentas: como máximo 5 por hora desde la misma IP (evita cuentas falsas en masa)
+const registerLimit = limiter({ max: 5, windowMs: 60 * 60_000 });
 
 const wrap = (fn) => async (req, res) => {
   try {
@@ -95,6 +90,8 @@ const publicUser = (c) => ({
 accountsRouter.post(
   '/register',
   wrap(async (req, res) => {
+    const lim = registerLimit.check(req.ip);
+    if (!lim.ok) return res.status(429).set('Retry-After', String(lim.retryAfter)).json({ error: `Ya se crearon varias cuentas desde aquí. ${waitText(lim.retryAfter)}` });
     const v = validateRegistration(req.body, config.adminUser);
     if (v.error) return res.status(400).json({ error: v.error, field: v.field });
     const { username, password, name, phone } = v.value;
@@ -107,6 +104,7 @@ accountsRouter.post(
       if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ese usuario ya existe. Elige otro o inicia sesión.', field: 'username' });
       throw err;
     }
+    registerLimit.hit(req.ip); // solo cuentan las cuentas creadas
     const token = await createSession(id);
     res.status(201).json({ token, user: { username, name, phone, deliveryMode: 'pickup', location: null } });
   }),
@@ -147,15 +145,16 @@ accountsRouter.post(
       return res.json({ admin: true, ...(await issueAdminToken()) });
     }
 
-    if (blocked(req.ip)) return res.status(429).json({ error: 'Demasiados intentos. Espera un minuto.' });
+    const wait = loginLock.blocked(req.ip);
+    if (wait) return res.status(429).json({ error: `Demasiados intentos. ${waitText(wait)}` });
     const [[c]] = await pool.execute('SELECT * FROM customers WHERE username = ?', [username]);
     // Se calcula el hash aunque el usuario no exista, para no revelar qué usuarios hay por el tiempo de respuesta
     const ok = await verifyPassword(password, c?.password_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==');
     if (!c || !ok) {
-      failed(req.ip);
+      loginLock.fail(req.ip);
       return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
     }
-    failures.delete(req.ip);
+    loginLock.success(req.ip);
     const token = await createSession(c.id);
     res.json({ token, user: publicUser(c) });
   }),

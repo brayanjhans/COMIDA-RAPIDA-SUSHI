@@ -1,6 +1,7 @@
 // Panel del dueño: categorías, platos, fotos (recorte automático a WebP) y porciones del día.
 import express from 'express';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { lockout, waitText } from './rateLimit.js';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,25 +29,25 @@ export const adminRouter = express.Router();
 // Sesión: clave en backend/.env -> token guardado en MySQL (solo su hash, 12 h)
 // ------------------------------------------------------------
 const SESSION_MS = 12 * 60 * 60 * 1000;
-const failures = new Map(); // ip -> { n, until }
+// Clave del dueño: 5 intentos libres y después el bloqueo crece (1, 2, 4… hasta 30 min por IP)
+const adminLock = lockout({ free: 5, capMs: 30 * 60_000 });
 
 const sha = (s) => createHash('sha256').update(String(s)).digest();
 const tokenHash = (t) => createHash('sha256').update(String(t)).digest('hex');
 const bearer = (req) => (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
 
-/** Revisa la clave del dueño con bloqueo tras 5 intentos fallidos por IP. Devuelve { ok, status, error }. */
+/** Revisa la clave del dueño con bloqueo creciente por IP. Devuelve { ok, status, error }. */
 export function checkAdminPassword(ip, password) {
   if (!config.adminPassword) {
     return { ok: false, status: 503, error: 'El panel está desactivado. Pon ADMIN_PASSWORD en backend/.env y reinicia el backend.' };
   }
-  const f = failures.get(ip);
-  if (f && f.until > Date.now()) return { ok: false, status: 429, error: 'Demasiados intentos. Espera un minuto.' };
+  const wait = adminLock.blocked(ip);
+  if (wait) return { ok: false, status: 429, error: `Demasiados intentos. ${waitText(wait)}` };
   if (!timingSafeEqual(sha(password ?? ''), sha(config.adminPassword))) {
-    const n = (f?.n || 0) + 1;
-    failures.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
+    adminLock.fail(ip);
     return { ok: false, status: 401, error: 'Usuario o contraseña incorrectos.' };
   }
-  failures.delete(ip);
+  adminLock.success(ip);
   return { ok: true };
 }
 

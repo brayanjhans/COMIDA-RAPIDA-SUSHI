@@ -1,4 +1,5 @@
 // Panel del dueño: Reportes, Tienda (horario, pausa y pagos), Cupones y Clientes.
+import { toCsv } from './csv.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
@@ -282,7 +283,7 @@ function downloadCsv() {
     ['Nota', 'Veces'],
     ...(r.notes || []).map((x) => [x.note, x.times]),
   ];
-  const csv = '﻿' + rows.map((row) => row.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const csv = toCsv(rows); // a prueba de fórmulas: las notas las escriben los clientes
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `reporte-pokepal-${r.from}-a-${r.to}.csv`;
