@@ -2008,7 +2008,7 @@ import * as deco from './decoracion.js';
       document.body.classList.add('ready');
     }
     if (a.act === 'edit') {
-      const d = pedido.takeDish(a.uid);
+      const d = pedido.takeDish(a.uid, { edit: true });
       if (d) {
         loadBowl(d.data);
         showToast('Edita tu bowl y guárdalo otra vez desde 🧾 Tu pedido.');

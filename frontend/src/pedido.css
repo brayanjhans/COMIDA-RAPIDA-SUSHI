@@ -239,3 +239,30 @@
   body:has(#pedido-mbar:not([hidden])) #pedido-ask { bottom: 84px; }
   body:has(#pedido-mbar:not([hidden])) #deco-pop { bottom: 84px; }
 }
+
+/* Nota para la cocina en cada plato */
+.pd-note { margin: 4px 0 0; padding: 5px 9px; border-radius: 9px; background: #fff3c4; color: #5b4500; font-size: 13.5px; font-weight: 600; }
+.pd-note-ed { display: grid; gap: 7px; margin-top: 8px; }
+.pd-note-ed textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 2px solid rgba(13, 106, 110, 0.3);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14.5px;
+  color: #0f3b3e;
+  background: #fff;
+}
+.pd-note-ed textarea:focus { outline: none; border-color: #0d6a6e; box-shadow: 0 0 0 3px rgba(13, 106, 110, 0.18); }
+.pd-note-ideas { display: flex; flex-wrap: wrap; gap: 5px; }
+.pd-note-ideas button { border: 1.5px dashed rgba(13, 106, 110, 0.4); background: #fff; color: #0a5155; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.pd-note-ideas button:hover { border-style: solid; background: #e3f5f2; }
+.pd-note-acts { display: flex; align-items: center; gap: 6px; }
+.pd-note-acts small { margin-right: auto; color: rgba(15, 59, 62, 0.55); font-size: 12px; }
+.pd-note-acts button { border: 1.5px solid rgba(13, 106, 110, 0.3); background: #fff; color: #0a5155; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pd-note-acts button.pri { background: #0d6a6e; border-color: #0d6a6e; color: #fff8f0; }
+.pd-note-ed button:focus-visible { outline: 3px solid #0d6a6e; outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

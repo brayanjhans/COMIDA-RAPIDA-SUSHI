@@ -127,6 +127,7 @@ function freshState(opened) {
     portions: [], // { uid, zone, itemId }
     cremas: [], // { id, nx, ny }
     extras: {}, // { id: cantidad }
+    comboId: null, // menú del día / combo elegido (precio cerrado mientras el plato sea igualito)
     served: false,
     receiptOpen: false,
     deliveryMode: 'pickup',
@@ -143,6 +144,24 @@ const cremaCount = (id) => state.cremas.filter((c) => c.id === id).length;
 const currentPlate = () => (state.plateId ? idx.plates.get(state.plateId) : null);
 const deliveryFee = () => menu?.deliveryFee ?? 0;
 /** Porciones que quedan, contando las que ya están en otros platos de tu pedido. */
+// ---------- Menú del día y combos ----------
+const combos = () => menu?.combos || [];
+const comboNow = () => (state.comboId ? combos().find((c) => c.id === state.comboId) || null : null);
+/** ¿El plato de la caja sigue siendo exactamente el combo? */
+function stillCombo(c) {
+  if (!c || state.plateId !== c.plateId || state.portions.length !== c.portions.length) return false;
+  const a = state.portions.map((p) => p.itemId).sort();
+  const b = [...c.portions].sort();
+  return a.every((x, i) => x === b[i]);
+}
+/** Lo que cuesta el plato de la caja (con combo: su precio + cremas). */
+function plateTotal(st = state) {
+  const c = st === state ? comboNow() : null;
+  if (c) return Math.round((c.price + calcSubtotal({ ...st, plateId: null, portions: [], extras: {} }, idx)) * 100) / 100;
+  return calcSubtotal({ ...st, extras: {} }, idx);
+}
+const extrasTotal = () => calcSubtotal({ plateId: null, portions: [], cremas: [], extras: state.extras }, idx);
+
 const leftNow = (item) => Math.max(0, leftFor(item, state) - (item?.stockLeft == null ? 0 : pedido.reservedPortions(item.id)));
 
 // ------------------------------------------------------------
@@ -505,6 +524,7 @@ function snapshot() {
     portions: state.portions.map((p) => ({ ...p })),
     cremas: state.cremas.map((c) => ({ ...c })),
     extras: { ...state.extras },
+    comboId: state.comboId,
     served: state.served,
     receiptOpen: state.receiptOpen,
     deliveryMode: state.deliveryMode,
@@ -752,6 +772,12 @@ function renderExtras() {
 }
 
 function renderUI(newUid = null) {
+  if (state.comboId && idx && !stillCombo(comboNow())) {
+    const c = comboNow();
+    state.comboId = null;
+    // Después del aviso de la porción (que llega justo ahora), para que no se pisen
+    if (c) setTimeout(() => showToast(`Cambiaste el ${c.name}: ahora tu plato se cobra por porción.`), 1500);
+  }
   if (!menu || !idx) return;
   renderPlate(newUid);
   renderPotes();
@@ -797,7 +823,7 @@ function renderUI(newUid = null) {
     el.querySelector('.step-badge').textContent = steps.done[i] ? '✓' : String(i + 1);
   });
 
-  animateMoney(totalDisplay, calcSubtotal(state, idx));
+  animateMoney(totalDisplay, plateTotal() + extrasTotal());
   // Con otros platos en tu pedido también se puede ir a pagar aunque la caja esté vacía
   topBtn.disabled = !(steps.canServe || (!state.portions.length && pedido.itemCount() > 0)) || state.receiptOpen;
   surpriseBtn.disabled = state.receiptOpen;
@@ -1002,6 +1028,7 @@ function loadDish(d) {
   state.portions = (d?.portions || []).map((p) => ({ itemId: p.itemId, zone: p.zone, uid: uid++ }));
   state.cremas = (d?.cremas || []).map((c) => ({ ...c, uid: uid++ }));
   state.served = false;
+  state.comboId = d?.comboId || null;
   deco.set(d?.deco || [], { silent: true });
   plateSlot.classList.remove('squash');
   void plateSlot.offsetWidth;
@@ -1022,6 +1049,8 @@ function draftDish() {
   state.cremas.forEach((c) => cc.set(c.id, (cc.get(c.id) || 0) + 1));
   cc.forEach((q, id) => lines.push(`Crema de ${(idx.items.get(id)?.name || id).toLowerCase()}${q > 1 ? ` ×${q}` : ''}`));
   if (deco.get().length) lines.push(`✨ ${deco.names().join(', ')}`);
+  const combo = comboNow();
+  if (combo?.extras.length) lines.unshift(`Incluye ${combo.extras.map((id) => idx.items.get(id)?.name || id).join(' y ')}`);
   return {
     empty: false,
     valid: Boolean(plate) && state.portions.length > 0,
@@ -1032,10 +1061,11 @@ function draftDish() {
       portions: state.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })),
       cremas: state.cremas.map(({ id, nx, ny }) => ({ id, nx, ny })),
       deco: deco.get(),
+      comboId: state.comboId || undefined,
     },
-    sub: plate ? plate.name : 'Plato',
+    sub: combo ? combo.name : plate ? plate.name : 'Plato',
     lines,
-    price: calcSubtotal({ ...state, extras: {} }, idx),
+    price: plateTotal(),
   };
 }
 
@@ -1047,11 +1077,56 @@ function quickCrema(itemId) {
   addCrema(item);
 }
 
+/** Sirve un menú del día / combo: plato y porciones listos, a precio cerrado. */
+function applyCombo(id) {
+  const c = combos().find((x) => x.id === id);
+  if (!c) return showToast('Ese menú ya no está disponible.');
+  const plate = idx.plates.get(c.plateId);
+  const items = c.portions.map((pid) => idx.items.get(pid));
+  if (!plate || items.some((it) => !it)) return showToast('Ese menú ya no está disponible.');
+  ensureBuilderReady();
+  closeNavPopover();
+  if (held) cancelHeld();
+  // Lo que había en la caja pasa a tu pedido
+  const cur = draftDish();
+  if (cur && !cur.empty) {
+    if (!cur.valid || !pedido.commitDraft({ silent: true })) return showToast('Termina o limpia el plato de la caja antes de pedir el menú.');
+  }
+  Object.assign(state, { plateId: null, portions: [], cremas: [], comboId: null, served: false });
+  deco.set([], { silent: true });
+  // ¿Alcanza el stock? (sumando lo que ya está en tu pedido)
+  const need = new Map();
+  for (const pid of [...c.portions, ...c.extras]) need.set(pid, (need.get(pid) || 0) + 1);
+  for (const [pid, n] of need) {
+    const it = idx.items.get(pid);
+    const left = leftNow(it);
+    if (it && it.stockLeft != null && left < n) {
+      renderUI();
+      return showToast(left <= 0 ? `Se acabó ${it.name}: el ${c.name} no está disponible ahora.` : `Solo quedan ${left} de ${it.name} para el ${c.name}.`);
+    }
+  }
+  pushHistory();
+  const portions = [];
+  [...items].sort((a, b) => Number(isMain(b)) - Number(isMain(a))).forEach((it) => {
+    portions.push({ itemId: it.id, zone: firstFreeZone(plate, portions, isMain(it)), uid: uid++ });
+  });
+  state.plateId = plate.id;
+  state.portions = portions;
+  state.comboId = c.id;
+  plateSlot.classList.remove('squash');
+  void plateSlot.offsetWidth;
+  plateSlot.classList.add('squash');
+  renderUI('ALL');
+  const inc = c.extras.map((x) => idx.items.get(x)?.name).filter(Boolean);
+  showToast(`${c.name} servido · S/ ${c.price.toFixed(2)}${inc.length ? ` · incluye ${inc.join(' y ')}` : ''}`);
+}
+
 function applySurprise() {
   ensureBuilderReady();
   closeNavPopover();
   pushHistory();
   const r = randomPlate(menu);
+  state.comboId = null;
   state.plateId = r.plateId;
   state.portions = r.portions.map((p) => ({ ...p, uid: uid++ }));
   state.cremas = r.cremas.map((c) => ({ ...c, uid: uid++ }));
@@ -1067,7 +1142,7 @@ function applySurprise() {
 function clearAll() {
   if (state.receiptOpen) return;
   pushHistory();
-  Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {}, served: false });
+  Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {}, served: false, comboId: null });
   deco.set([], { silent: true });
   renderUI();
   showToast('Plato limpio.');
@@ -1598,13 +1673,15 @@ carta.initCarta({
     };
   },
   counts: {
+    combo: (id) => state.comboId === id,
     portion: (id) => state.portions.filter((p) => p.itemId === id).length,
     crema: (id) => cremaCount(id),
     extra: (id) => state.extras[id] || 0,
     left: (item) => leftNow(item),
   },
   act: (act, id, delta) => {
-    if (act === 'serve') quickServe(id);
+    if (act === 'combo') applyCombo(id);
+    else if (act === 'serve') quickServe(id);
     else if (act === 'crema') quickCrema(id);
     else if (act === 'extra') {
       if (delta > 0) ensureBuilderReady();
@@ -1802,7 +1879,7 @@ const checkout = initCheckout({
   onOpenChange: syncBodyState,
   onPlaced: () => {
     // Todo se pidió: la caja y la lista quedan vacías para el siguiente pedido
-    Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {} });
+    Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {}, comboId: null });
     history = [];
     deco.set([], { silent: true });
     pedido.clear();
@@ -1945,6 +2022,7 @@ async function boot() {
     state.plateId = idx.plates.has(draft.plateId) ? draft.plateId : null;
     state.portions = state.plateId ? draft.portions.map((p) => ({ ...p, uid: uid++ })) : [];
     state.cremas = draft.cremas.map((c) => ({ ...c, uid: uid++ }));
+    state.comboId = draft.comboId || null;
     deco.set(draft.deco || [], { silent: true });
   }
   deliveryLabel.textContent = `Delivery +${shortSoles(menu.deliveryFee)}`;
@@ -1978,7 +2056,7 @@ function runPendingAction() {
     document.body.classList.add('ready');
   }
   if (a.act === 'edit') {
-    const d = pedido.takeDish(a.uid);
+    const d = pedido.takeDish(a.uid, { edit: true });
     if (d) {
       loadDish(d.data);
       showToast('Edita tu plato y guárdalo otra vez desde 🧾 Tu pedido.');
@@ -1986,6 +2064,7 @@ function runPendingAction() {
   } else if (a.act === 'serve' && idx.items.has(a.id)) quickServe(a.id);
   else if (a.act === 'crema' && idx.items.has(a.id)) quickCrema(a.id);
   else if (a.act === 'extra' && idx.items.has(a.id)) adjustExtra(a.id, 1);
+  else if (a.act === 'combo') applyCombo(a.id);
   if (a.saved) setTimeout(() => showToast(`Tu ${a.saved} quedó guardado en 🧾 Tu pedido.`), a.act ? 1800 : 300);
 }
 

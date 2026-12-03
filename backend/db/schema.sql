@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   item_name   VARCHAR(80)  NOT NULL,
   unit_price  DECIMAL(10, 2) NOT NULL,
   quantity    SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  note        VARCHAR(160) NULL,  -- nota del cliente para la cocina (en la línea del plato o bowl)
   PRIMARY KEY (id),
   KEY idx_items_order (order_id),
   CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE

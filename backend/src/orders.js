@@ -12,6 +12,7 @@ import {
 } from './menu.js';
 
 import { validateDelivery } from './deliveryRules.js';
+import { matchesCombo } from './comboRules.js';
 import { PAYMENT_METHODS } from './storeRules.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -205,6 +206,18 @@ export const DECORATIONS = {
   bufe: { perejil: 'Perejil', culantro: 'Culantro', limon: 'Rodaja de limón', aceituna: 'Aceituna de botija', aji: 'Tiras de ají amarillo', cebolla: 'Cebolla roja' },
   nikkei: { ajonjoli: 'Ajonjolí', brotes: 'Brotes frescos', flor: 'Flor comestible', nori: 'Tiras de nori', cebollino: 'Cebollita china', ajilimo: 'Ají limo', gari: 'Jengibre encurtido' },
 };
+/** Nota para la cocina ("sin cebolla", "alergia al maní"): una línea corta, sin saltos ni caracteres raros. */
+export const MAX_NOTE = 140;
+export function cleanNote(v) {
+  if (v == null) return '';
+  return [...String(v)]
+    .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 || ch === '<' || ch === '>' ? ' ' : ch))
+    .join('')
+    .replace(/ +/g, ' ')
+    .trim()
+    .slice(0, MAX_NOTE);
+}
+
 function decoItems(type, list) {
   if (list == null) return { ok: true, items: [] };
   if (!Array.isArray(list) || list.length > 8) return { ok: false, error: 'Decoración no válida.' };
@@ -214,7 +227,7 @@ function decoItems(type, list) {
 }
 
 /** Valida un plato del Bufé y devuelve sus líneas (sin datos del cliente). */
-function bufeDish(d, index) {
+function bufeDish(d, index, combos = []) {
   const plate = index.plates.get(d.plateId);
   if (!plate) return { ok: false, error: 'Elige un plato.' };
   const portions = Array.isArray(d.portions) ? d.portions : [];
@@ -236,10 +249,25 @@ function bufeDish(d, index) {
     cremaCounts.set(id, (cremaCounts.get(id) || 0) + 1);
     if (cremaCounts.get(id) > MAX_SAME_CREMA) return { ok: false, error: `Máximo ${MAX_SAME_CREMA} potecitos de la misma crema.` };
   }
-  const items = [{ type: 'plate', id: plate.id, name: plate.name, unitPrice: plate.price, quantity: 1 }];
+  // Menú del día / combo: precio cerrado; el plato y lo que trae van a S/ 0 para que la cocina lo vea todo
+  let combo = null;
+  if (d.comboId != null) {
+    combo = combos.find((c) => c.id === d.comboId && c.active);
+    if (!combo) return { ok: false, error: 'Ese menú ya no está disponible. Elige otro o arma tu plato.' };
+    if (!matchesCombo(combo, plate.id, portions.map((p) => p.itemId))) return { ok: false, error: `${combo.name}: el plato no coincide con el menú.` };
+  }
+  const note = cleanNote(d.note);
+  const items = [];
+  if (combo) items.push({ type: 'combo', id: combo.id, name: combo.name, unitPrice: combo.price, quantity: 1 });
+  items.push({ type: 'plate', id: plate.id, name: plate.name, unitPrice: combo ? 0 : plate.price, quantity: 1, note: note || null });
   const counts = new Map();
   for (const p of portions) counts.set(p.itemId, (counts.get(p.itemId) || 0) + 1);
-  for (const [id, qty] of counts) items.push({ type: 'portion', id, name: index.items.get(id).name, unitPrice: index.items.get(id).price, quantity: qty });
+  for (const [id, qty] of counts) items.push({ type: 'portion', id, name: index.items.get(id).name, unitPrice: combo ? 0 : index.items.get(id).price, quantity: qty });
+  const extras = {};
+  if (combo) {
+    for (const id of combo.extras) extras[id] = (extras[id] || 0) + 1;
+    for (const [id, qty] of Object.entries(extras)) items.push({ type: 'extra', id, name: index.items.get(id).name, unitPrice: 0, quantity: qty });
+  }
   for (const [id, qty] of cremaCounts) {
     const it = index.items.get(id);
     items.push({ type: 'crema', id, name: `Crema de ${it.name.toLowerCase()}`, unitPrice: it.price, quantity: qty });
@@ -247,7 +275,7 @@ function bufeDish(d, index) {
   const deco = decoItems('bufe', d.deco);
   if (!deco.ok) return deco;
   items.push(...deco.items);
-  return { ok: true, items, portions };
+  return { ok: true, items, portions, extras };
 }
 
 /** Valida un bowl Nikkei y devuelve sus líneas. */
@@ -260,7 +288,7 @@ function nikkeiDish(d) {
   if (!sauces.every((id) => Object.hasOwn(SAUCES, id))) return { ok: false, error: 'Salsa desconocida.' };
   const sideId = d.sideId ?? null;
   if (sideId !== null && !Object.hasOwn(SIDES, sideId)) return { ok: false, error: 'Acompañamiento desconocido.' };
-  const items = [{ type: 'base', id: 'rice', name: 'Arroz de sushi', unitPrice: RICE_PRICE, quantity: 1 }];
+  const items = [{ type: 'base', id: 'rice', name: 'Arroz de sushi', unitPrice: RICE_PRICE, quantity: 1, note: cleanNote(d.note) || null }];
   const counts = {};
   for (const id of piles) counts[id] = (counts[id] || 0) + 1;
   for (const [id, qty] of Object.entries(counts)) items.push({ type: 'ingredient', id, name: INGREDIENTS[id].name, unitPrice: INGREDIENTS[id].price, quantity: qty });
@@ -277,7 +305,7 @@ function nikkeiDish(d) {
  *         extras: { id: qty } (Bufé), sides: { id: qty }, drinks: { id: qty } (Nikkei), ...cliente }
  * Cada línea lleva `dish` (1, 2, 3…) para que la cocina arme plato por plato; lo suelto va sin plato.
  */
-export function validateCartOrder(body, index) {
+export function validateCartOrder(body, index, { combos = [] } = {}) {
   if (!body || typeof body !== 'object') return { ok: false, error: 'Pedido inválido.' };
   const c = validateCustomer(body);
   if (!c.ok) return c;
@@ -286,10 +314,12 @@ export function validateCartOrder(body, index) {
 
   const items = [];
   const allPortions = [];
+  const comboExtras = {};
   for (const [i, d] of dishes.entries()) {
-    const r = d?.type === 'bufe' ? bufeDish(d, index) : d?.type === 'nikkei' ? nikkeiDish(d) : { ok: false, error: 'Plato desconocido.' };
+    const r = d?.type === 'bufe' ? bufeDish(d, index, combos) : d?.type === 'nikkei' ? nikkeiDish(d) : { ok: false, error: 'Plato desconocido.' };
     if (!r.ok) return r;
     if (r.portions) allPortions.push(...r.portions);
+    for (const [id, q] of Object.entries(r.extras || {})) comboExtras[id] = (comboExtras[id] || 0) + q;
     items.push(...r.items.map((it) => ({ ...it, dish: i + 1 })));
   }
 
@@ -307,7 +337,9 @@ export function validateCartOrder(body, index) {
   const drinks = qtyMap(body.drinks, (id) => Object.hasOwn(DRINKS, id));
   if (!extras || !sides || !drinks) return { ok: false, error: 'Producto o cantidad no válida.' };
 
-  const err = checkStock(allPortions, extras, index);
+  const want = { ...extras };
+  for (const [id, q] of Object.entries(comboExtras)) want[id] = (want[id] || 0) + q;
+  const err = checkStock(allPortions, want, index);
   if (err) return { ok: false, error: err };
   for (const [id, qty] of Object.entries(extras)) {
     const it = index.items.get(id);

@@ -20,6 +20,7 @@ const TYPE_LABEL = {
   side: 'Acompañamiento',
   drink: 'Bebidas',
   garnish: 'Decoración ✨',
+  combo: 'Menú',
 };
 const POLL_MS = 6000;
 const LATE_MIN = 15; // un pedido recibido hace más de esto se marca en rojo
@@ -167,8 +168,10 @@ function dishesOf(o) {
     .sort((a, b) => a[0] - b[0])
     .map(([num, items]) => {
       const head = items.find((i) => i.type === 'plate' || i.type === 'base');
+      const combo = items.find((i) => i.type === 'combo');
       const kind = head?.type === 'base' ? 'Bowl' : 'Plato';
-      return { num, kind, title: `${kind} ${++n[kind]}`, sub: head?.type === 'plate' ? head.name : 'Poke bowl', items: items.filter((i) => i !== head || i.type === 'base') };
+      const sub = combo ? `${combo.name} (${head?.name || 'plato'})` : head?.type === 'plate' ? head.name : 'Poke bowl';
+      return { num, kind, title: `${kind} ${++n[kind]}`, sub, note: head?.note || '', items: items.filter((i) => i !== combo && (i !== head || i.type === 'base')) };
     });
   return { dishes, loose };
 }
@@ -185,6 +188,7 @@ function multiItemsHtml(o) {
       return `<div class="oc-dish${done ? ' done' : ''}">
         <label class="oc-dish-head">${open && dishes.length > 1 ? `<input type="checkbox" data-dish="${d.num}" ${done ? 'checked' : ''} aria-label="${esc(d.title)} listo" />` : ''}
           <span>${d.kind === 'Bowl' ? '🥗' : '🍛'} <b>${esc(d.title)}</b> · ${esc(d.sub)}</span></label>
+        ${d.note ? `<p class="oc-note">📝 ${esc(d.note)}</p>` : ''}
         <ul>${d.items.map((it) => `<li>${itemLine(it)}</li>`).join('')}</ul>
       </div>`;
     })
@@ -201,12 +205,12 @@ function printTicket(o) {
   if (!w) return deps.toast('Permite las ventanas emergentes para imprimir la comanda.', true);
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Comanda ${esc(o.number)}</title>
     <style>body{font:15px/1.35 'Courier New',monospace;margin:16px;color:#000}h1{font-size:20px;margin:0}h2{font-size:16px;margin:14px 0 4px;border-top:1px dashed #000;padding-top:8px}
-    ul{margin:0;padding-left:18px}p{margin:2px 0}.big{font-size:18px;font-weight:700}@media print{button{display:none}}</style></head><body>
+    ul{margin:0;padding-left:18px}.note{margin:6px 0 0;padding:4px 6px;border:2px solid #000;font-weight:700;font-size:16px}p{margin:2px 0}.big{font-size:18px;font-weight:700}@media print{button{display:none}}</style></head><body>
     <h1>POKE PAL · ${esc(o.number)}</h1>
     <p class="big">${esc(o.name)}</p>
     <p>${o.deliveryMode === 'delivery' ? 'DELIVERY' : 'RECOJO'} · ${esc(o.location)}</p>
     <p>${esc(new Date(o.createdAt).toLocaleString('es-PE'))} · ${dishes.length} plato${dishes.length === 1 ? '' : 's'}</p>
-    ${dishes.map((d) => block(`${d.title}${d.sub ? ` · ${d.sub}` : ''}`, d.items)).join('')}
+    ${dishes.map((d) => block(`${d.title}${d.sub ? ` · ${d.sub}` : ''}`, d.items) + (d.note ? `<p class="note">NOTA: ${esc(d.note)}</p>` : '')).join('')}
     ${loose.length ? block('Para la mesa', loose) : ''}
     <h2>Total S/ ${Number(o.total).toFixed(2)} · ${esc((PAY[o.paymentMethod] || PAY.cash).replace(/^\S+\s/, ''))}</h2>
     <button onclick="print()">Imprimir</button>

@@ -27,12 +27,17 @@ export function initTiendaUi(c) {
   initSettings();
   initCoupons();
   initCustomers();
+  initCombos();
+  initStockAlerts();
 }
 
 /** Se llama al mostrar cada vista. */
 export function showTiendaView(view) {
   if (view === 'reportes') loadReports();
-  if (view === 'tienda') loadSettings();
+  if (view === 'tienda') {
+    loadSettings();
+    loadCombos();
+  }
   if (view === 'cupones') loadCoupons();
   if (view === 'clientes') $('#cl-q').focus();
 }
@@ -407,3 +412,284 @@ async function searchCustomers() {
     if (err.message !== 'sesión') ctx.toast(err.message, true);
   }
 }
+
+
+// ============================================================
+// Menú del día y combos
+// ============================================================
+let combos = [];
+let pub = null; // carta pública (platos y productos disponibles) para armar combos
+let editing = null; // índice del combo que se edita (-1 = nuevo)
+let pick = { portions: [], extras: [] };
+
+async function loadPublicMenu() {
+  const r = await fetch('/api/menu');
+  if (!r.ok) throw new Error('No se pudo leer la carta.');
+  pub = await r.json();
+  pub.byId = new Map(pub.categories.flatMap((c) => c.items.map((it) => [it.id, { ...it, kind: c.kind, cat: c.name }])));
+}
+async function loadCombos() {
+  try {
+    const [r] = await Promise.all([ctx.api('/store/combos'), loadPublicMenu()]);
+    combos = r.combos;
+    paintCombos();
+  } catch (err) {
+    if (err.message !== 'sesión') ctx.toast(err.message, true);
+  }
+}
+const nameOf = (id) => pub?.byId.get(id)?.name || id;
+const plateOf = (id) => pub?.plates.find((p) => p.id === id);
+
+function paintCombos() {
+  const list = $('#cb-list');
+  if (!combos.length) {
+    list.innerHTML = '<p class="muted cb-empty">Aún no tienes combos. Crea tu menú del día: los clientes lo piden con un toque.</p>';
+    return;
+  }
+  list.innerHTML = combos
+    .map((c, i) => {
+      const save = c.regular != null && c.regular > c.price ? c.regular - c.price : 0;
+      const state = c.broken ? '<span class="pill warn">Revisar: algo ya no está en la carta</span>' : !c.active ? '<span class="pill">Oculto</span>' : c.soldOut ? '<span class="pill warn">Agotado hoy</span>' : '<span class="pill ok">En la carta</span>';
+      return `<article class="cb-row${c.active ? '' : ' off'}" data-i="${i}">
+        <div class="cb-main">
+          <strong>${esc(c.name)}</strong> ${state}
+          <p>${esc(c.portions.map(nameOf).join(', '))}${c.extras.length ? ` <b>+</b> ${esc(c.extras.map(nameOf).join(', '))}` : ''} <span class="muted">· ${esc(plateOf(c.plateId)?.name || 'plato')}</span></p>
+        </div>
+        <div class="cb-price"><strong>${soles(c.price)}</strong>${save ? `<small>antes ${soles(c.regular)}</small>` : ''}</div>
+        <div class="cb-btns">
+          <button type="button" class="btn ghost small" data-cb-toggle>${c.active ? 'Ocultar' : 'Mostrar'}</button>
+          <button type="button" class="btn ghost small" data-cb-edit>Editar</button>
+          <button type="button" class="btn danger ghost small" data-cb-del aria-label="Borrar ${esc(c.name)}">Borrar</button>
+        </div>
+      </article>`;
+    })
+    .join('');
+}
+
+const rawCombo = (c) => ({ id: c.id, name: c.name, desc: c.desc || '', price: c.price, plateId: c.plateId, portions: c.portions, extras: c.extras, active: c.active });
+async function saveCombos(next, okMsg) {
+  try {
+    const r = await ctx.api('/store/combos', { method: 'PUT', body: { combos: next.map(rawCombo) } });
+    combos = r.combos;
+    paintCombos();
+    ctx.toast(okMsg);
+    return true;
+  } catch (err) {
+    if (err.message !== 'sesión') ctx.toast(err.message, true);
+    return false;
+  }
+}
+
+function openComboForm(i) {
+  editing = i;
+  const c = i >= 0 ? combos[i] : null;
+  const plates = pub.plates;
+  $('#cb-plate').innerHTML = plates.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${p.zones.length} porciones</option>`).join('');
+  $('#cb-name').value = c?.name || '';
+  $('#cb-price').value = c?.price ?? '';
+  $('#cb-desc').value = c?.desc || '';
+  $('#cb-plate').value = c?.plateId || (plates.find((p) => p.zones.length === 3) || plates[0]).id;
+  $('#cb-active').checked = c ? c.active : true;
+  pick = { portions: [...(c?.portions || [])], extras: [...(c?.extras || [])] };
+  paintPick();
+  $('#cb-form').hidden = false;
+  $('#cb-new').hidden = true;
+  $('#cb-name').focus();
+}
+function closeComboForm() {
+  editing = null;
+  $('#cb-form').hidden = true;
+  $('#cb-new').hidden = false;
+}
+function paintPick() {
+  const plate = plateOf($('#cb-plate').value);
+  const zones = plate?.zones.length || 0;
+  if (pick.portions.length > zones) pick.portions = pick.portions.slice(0, zones);
+  const portionCats = pub.categories.filter((c) => c.kind === 'porcion' && c.items.length);
+  const count = (id) => pick.portions.filter((x) => x === id).length;
+  $('#cb-portions').innerHTML = portionCats
+    .map(
+      (cat) => `<div class="cb-cat"><span>${esc(cat.name)}</span>${cat.items
+        .map((it) => {
+          const n = count(it.id);
+          return `<span class="cb-chip${n ? ' on' : ''}"><button type="button" data-padd="${esc(it.id)}" aria-label="Agregar ${esc(it.name)}">${esc(it.name)}${n ? ` <b>×${n}</b>` : ''}</button>${
+            n ? `<button type="button" class="cb-minus" data-prem="${esc(it.id)}" aria-label="Quitar ${esc(it.name)}">−</button>` : ''
+          }</span>`;
+        })
+        .join('')}</div>`,
+    )
+    .join('');
+  $('#cb-pn').textContent = `· ${pick.portions.length} de ${zones}`;
+  const extraCats = pub.categories.filter((c) => c.kind === 'extra' && c.items.length);
+  $('#cb-extras').innerHTML = extraCats
+    .map(
+      (cat) => `<div class="cb-cat"><span>${esc(cat.name)}</span>${cat.items
+        .map((it) => {
+          const on = pick.extras.includes(it.id);
+          return `<span class="cb-chip${on ? ' on' : ''}"><button type="button" data-xtog="${esc(it.id)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(it.name)}</button></span>`;
+        })
+        .join('')}</div>`,
+    )
+    .join('');
+  // Precio normal vs. precio del combo
+  const regular = (plate?.price || 0) + [...pick.portions, ...pick.extras].reduce((sum, id) => sum + (pub.byId.get(id)?.price || 0), 0);
+  const price = Number($('#cb-price').value) || 0;
+  const calc = $('#cb-calc');
+  if (!pick.portions.length) calc.textContent = 'Elige las porciones del plato.';
+  else if (price && price >= regular) {
+    calc.innerHTML = `Precio normal ${soles(regular)} · <b class="warn">el combo no tiene descuento</b>`;
+  } else calc.innerHTML = `Precio normal ${soles(regular)}${price ? ` · el cliente ahorra <b>${soles(regular - price)}</b>` : ''}`;
+}
+
+function initCombos() {
+  $('#cb-new').addEventListener('click', async () => {
+    if (!pub) await loadCombos();
+    if (pub) openComboForm(-1);
+  });
+  $('#cb-cancel').addEventListener('click', closeComboForm);
+  $('#cb-plate').addEventListener('change', paintPick);
+  $('#cb-price').addEventListener('input', paintPick);
+  $('#cb-form').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const zones = plateOf($('#cb-plate').value)?.zones.length || 0;
+    if (b.dataset.padd) {
+      if (pick.portions.length >= zones) return ctx.toast(`Ese plato tiene ${zones} divisiones. Quita una porción o elige un plato más grande.`, true);
+      pick.portions.push(b.dataset.padd);
+    } else if (b.dataset.prem) {
+      pick.portions.splice(pick.portions.lastIndexOf(b.dataset.prem), 1);
+    } else if (b.dataset.xtog) {
+      const id = b.dataset.xtog;
+      if (pick.extras.includes(id)) pick.extras = pick.extras.filter((x) => x !== id);
+      else if (pick.extras.length >= 4) return ctx.toast('Máximo 4 cosas incluidas por combo.', true);
+      else pick.extras.push(id);
+    } else return;
+    paintPick();
+    $(`[data-padd="${b.dataset.padd || b.dataset.prem}"], [data-xtog="${b.dataset.xtog}"]`)?.focus();
+  });
+  $('#cb-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const c = {
+      id: editing >= 0 ? combos[editing].id : '',
+      name: $('#cb-name').value,
+      desc: $('#cb-desc').value,
+      price: Number($('#cb-price').value),
+      plateId: $('#cb-plate').value,
+      portions: pick.portions,
+      extras: pick.extras,
+      active: $('#cb-active').checked,
+    };
+    if (!c.portions.length) return ctx.toast('Elige al menos una porción.', true);
+    const next = [...combos];
+    if (editing >= 0) next[editing] = c;
+    else next.push(c);
+    if (await saveCombos(next, editing >= 0 ? 'Combo actualizado.' : '¡Combo creado! Ya sale en la carta del Bufé.')) closeComboForm();
+  });
+  $('#cb-list').addEventListener('click', async (e) => {
+    const row = e.target.closest('.cb-row');
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    if (e.target.closest('[data-cb-edit]')) return openComboForm(i);
+    if (e.target.closest('[data-cb-toggle]')) {
+      const next = combos.map((c, j) => (j === i ? { ...c, active: !c.active } : c));
+      return saveCombos(next, next[i].active ? 'El combo ya sale en la carta.' : 'Combo oculto.');
+    }
+    if (e.target.closest('[data-cb-del]')) {
+      const ok = await ctx.confirmBox(`Borrar ${combos[i].name}`, 'Deja de salir en la carta. Los pedidos que ya se hicieron no cambian.', 'Sí, borrar', true);
+      if (ok) saveCombos(combos.filter((_, j) => j !== i), 'Combo borrado.');
+    }
+  });
+}
+
+// ============================================================
+// Aviso de stock bajo (se revisa solo, en cualquier vista)
+// ============================================================
+let alerts = { threshold: 5, items: [] };
+let seenLow = null; // ids ya avisados (para avisar solo lo nuevo)
+let stockTimer = 0;
+
+async function checkStock() {
+  if (document.hidden || document.getElementById('app')?.hidden) return;
+  try {
+    alerts = await ctx.api('/store/stock-alerts');
+  } catch {
+    return;
+  }
+  const ids = new Set(alerts.items.map((it) => it.id));
+  if (seenLow) {
+    const fresh = alerts.items.filter((it) => !seenLow.has(it.id));
+    if (fresh.length) {
+      const it = fresh[0];
+      ctx.toast(it.stockLeft <= 0 ? `Se acabó ${it.name}.` : `Stock bajo: quedan ${it.stockLeft} de ${it.name}.`, true);
+    }
+  }
+  seenLow = ids;
+  paintStock();
+}
+function paintStock() {
+  const box = $('#stock-alert');
+  const badge = $('#stock-badge');
+  const n = alerts.items.length;
+  badge.hidden = !n;
+  badge.textContent = n ? String(n) : '';
+  badge.title = n ? `${n} producto${n === 1 ? '' : 's'} con stock bajo` : '';
+  box.hidden = !n;
+  if (!n) return;
+  const out = alerts.items.filter((it) => it.stockLeft <= 0).length;
+  box.innerHTML = `<div class="sa-head"><strong>⚠️ Se está acabando</strong>
+      <span class="muted">${out ? `${out} agotado${out === 1 ? '' : 's'} · ` : ''}aviso cuando quedan ${alerts.threshold} o menos</span>
+      <label class="sa-th">Avisar con <input id="sa-th" type="number" min="0" max="99" value="${alerts.threshold}" aria-label="Avisar cuando queden estas porciones o menos" /> o menos</label></div>
+    <ul class="sa-list">${alerts.items
+      .map(
+        (it) => `<li class="${it.stockLeft <= 0 ? 'out' : ''}" data-id="${esc(it.id)}" data-total="${it.stockTotal}" data-left="${it.stockLeft}">
+          <span class="sa-name"><b>${esc(it.name)}</b><small>${esc(it.category)}</small></span>
+          <span class="sa-left">${it.stockLeft <= 0 ? 'Agotado' : `Quedan <b>${it.stockLeft}</b>`}</span>
+          <span class="sa-acts"><button type="button" class="btn ghost small" data-add="5">+5</button><button type="button" class="btn ghost small" data-add="10">+10</button>${
+            it.stockLeft > 0 ? '<button type="button" class="btn danger ghost small" data-out>Agotado</button>' : ''
+          }</span></li>`,
+      )
+      .join('')}</ul>`;
+}
+async function setStock(id, total, left, msg) {
+  try {
+    await ctx.api(`/items/${encodeURIComponent(id)}/stock`, { method: 'PUT', body: { total, left } });
+    ctx.toast(msg);
+    seenLow?.delete(id);
+    await checkStock();
+  } catch (err) {
+    if (err.message !== 'sesión') ctx.toast(err.message, true);
+  }
+}
+function initStockAlerts() {
+  $('#stock-alert').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-id]');
+    const b = e.target.closest('button');
+    if (!li || !b) return;
+    const name = li.querySelector('.sa-name b').textContent;
+    const total = Number(li.dataset.total);
+    const left = Number(li.dataset.left);
+    b.disabled = true;
+    if (b.dataset.add) {
+      const add = Number(b.dataset.add);
+      return setStock(li.dataset.id, Math.max(total, left + add), left + add, `${name}: ahora quedan ${left + add}.`);
+    }
+    if (b.hasAttribute('data-out')) setStock(li.dataset.id, total, 0, `${name} marcado como agotado.`);
+  });
+  $('#stock-alert').addEventListener('change', async (e) => {
+    if (e.target.id !== 'sa-th') return;
+    const v = Math.max(0, Math.min(99, Math.round(Number(e.target.value) || 0)));
+    try {
+      await ctx.api('/store/settings', { method: 'PUT', body: { lowStock: v } });
+      ctx.toast(`Te avisamos cuando queden ${v} o menos.`);
+      await checkStock();
+    } catch (err) {
+      if (err.message !== 'sesión') ctx.toast(err.message, true);
+    }
+  });
+  clearInterval(stockTimer);
+  stockTimer = setInterval(checkStock, 20_000);
+  document.addEventListener('visibilitychange', () => !document.hidden && checkStock());
+  setTimeout(checkStock, 1500);
+}
+/** Al entrar al panel: revisar el stock enseguida. */
+export const refreshStockAlerts = () => checkStock();

@@ -214,3 +214,53 @@ test('Pedido: la decoración es gratis, va en su plato y solo acepta la de su es
   assert.match(validateCartOrder({ ...customer, dishes: [{ ...cart.dishes[0], deco: ['nori'] }] }, index).error, /Decoración/);
   assert.match(validateCartOrder({ ...customer, dishes: [{ ...cart.dishes[2], deco: 'flor' }] }, index).error, /Decoración/);
 });
+
+// ---------------- Menú del día, combos y notas ----------------
+const menuDia = { id: 'menu_dia', name: 'Menú del día', price: 15, plateId: 'plato_3', portions: ['lomo_saltado', 'arroz_blanco'], extras: ['inca_kola'], active: true };
+
+test('Combo: precio cerrado, lo que trae va a S/ 0 y la cocina lo ve todo', () => {
+  const dish = { type: 'bufe', plateId: 'plato_3', comboId: 'menu_dia', portions: [{ itemId: 'arroz_blanco', zone: 2 }, { itemId: 'lomo_saltado', zone: 0 }], cremas: ['aji_amarillo'] };
+  const r = validateCartOrder({ ...customer, dishes: [dish] }, index, { combos: [menuDia] });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.order.total, 15); // 14 + 3 + 3.50 normal = 20.50 → menú 15
+  const combo = r.order.items.find((it) => it.type === 'combo');
+  assert.deepEqual([combo.unitPrice, combo.dish], [15, 1]);
+  assert.equal(r.order.items.find((it) => it.id === 'inca_kola').unitPrice, 0);
+  assert.equal(r.order.items.find((it) => it.id === 'inca_kola').dish, 1);
+});
+
+test('Combo: si cambian las porciones o el combo no existe, se rechaza', () => {
+  const dish = { type: 'bufe', plateId: 'plato_3', comboId: 'menu_dia', portions: [{ itemId: 'ceviche', zone: 0 }, { itemId: 'arroz_blanco', zone: 1 }], cremas: [] };
+  assert.match(validateCartOrder({ ...customer, dishes: [dish] }, index, { combos: [menuDia] }).error, /no coincide/);
+  assert.match(validateCartOrder({ ...customer, dishes: [{ ...dish, comboId: 'otro' }] }, index, { combos: [menuDia] }).error, /ya no está disponible/);
+  assert.match(validateCartOrder({ ...customer, dishes: [dish] }, index, { combos: [{ ...menuDia, active: false }] }).error, /ya no está disponible/);
+});
+
+test('Combo: la bebida incluida cuenta para el stock', () => {
+  const m = buildMenu(
+    [{ id: 'fondos', name: 'Fondos', kind: 'porcion', main: 1 }, { id: 'gaseosas', name: 'Gaseosas', kind: 'extra' }],
+    [
+      { id: 'lomo_saltado', category_id: 'fondos', name: 'Lomo saltado', price: '14.00' },
+      { id: 'inca_kola', category_id: 'gaseosas', name: 'Inca Kola', price: '3.50', stock_total: 5, stock_left: 1 },
+    ],
+    [{ id: 'plato_3', name: 'Plato', short_name: '3', price: '0', zones: '[{},{},{}]' }],
+  );
+  const combo = { ...menuDia, portions: ['lomo_saltado'] };
+  const dish = { type: 'bufe', plateId: 'plato_3', comboId: 'menu_dia', portions: [{ itemId: 'lomo_saltado', zone: 0 }], cremas: [] };
+  const ix = indexMenu(m);
+  assert.equal(validateCartOrder({ ...customer, dishes: [dish] }, ix, { combos: [combo] }).ok, true);
+  assert.match(validateCartOrder({ ...customer, dishes: [dish], extras: { inca_kola: 1 } }, ix, { combos: [combo] }).error, /Solo quedan 1/);
+});
+
+test('Nota por plato: se limpia y va en la línea del plato o bowl', () => {
+  const dishes = [
+    { ...cart.dishes[0], note: '  Sin   cebolla\n<b>por favor</b>  ' },
+    { ...cart.dishes[2], note: 'x'.repeat(300) },
+    { ...cart.dishes[1] },
+  ];
+  const r = validateCartOrder({ ...customer, dishes }, index);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.order.items.find((it) => it.type === 'plate' && it.dish === 1).note, 'Sin cebolla b por favor /b');
+  assert.equal(r.order.items.find((it) => it.type === 'base').note.length, 140);
+  assert.equal(r.order.items.find((it) => it.type === 'plate' && it.dish === 3).note, null);
+});

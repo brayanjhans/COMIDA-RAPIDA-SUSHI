@@ -50,10 +50,10 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
   const byId = new Map(rows.map((o) => [o.id, { ...o, items: [] }]));
   if (byId.size) {
     const [items] = await pool.query(
-      'SELECT order_id AS orderId, dish, item_type AS type, item_name AS name, unit_price AS unitPrice, quantity FROM order_items WHERE order_id IN (?) ORDER BY id',
+      'SELECT order_id AS orderId, dish, item_type AS type, item_name AS name, unit_price AS unitPrice, quantity, note FROM order_items WHERE order_id IN (?) ORDER BY id',
       [[...byId.keys()]],
     );
-    for (const it of items) byId.get(it.orderId)?.items.push({ dish: it.dish, type: it.type, name: it.name, unitPrice: Number(it.unitPrice), quantity: it.quantity });
+    for (const it of items) byId.get(it.orderId)?.items.push({ dish: it.dish, type: it.type, name: it.name, unitPrice: Number(it.unitPrice), quantity: it.quantity, note: it.note || null });
   }
   const orders = [...byId.values()].map((o) => ({
     ...o,

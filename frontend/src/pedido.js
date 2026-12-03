@@ -34,9 +34,10 @@ function read() {
       dishes: Array.isArray(d.dishes) ? d.dishes : [],
       loose: d.loose && typeof d.loose === 'object' ? d.loose : {},
       drafts: d.drafts && typeof d.drafts === 'object' ? d.drafts : {},
+      notes: d.notes && typeof d.notes === 'object' ? d.notes : {}, // nota del plato que está en la caja, por escena
     };
   } catch {
-    return { dishes: [], loose: {}, drafts: {} };
+    return { dishes: [], loose: {}, drafts: {}, notes: {} };
   }
 }
 let lastSaved = '';
@@ -54,8 +55,10 @@ function write() {
 window.addEventListener('storage', (e) => {
   if (e.key !== KEY || e.newValue === lastSaved) return;
   const mine = data.drafts[page];
+  const myNote = data.notes[page];
   data = read();
   data.drafts[page] = mine;
+  data.notes[page] = myNote;
   lastSaved = e.newValue || '';
   remote = true;
   try {
@@ -100,7 +103,38 @@ export function reservedPortions(itemId) {
   return n;
 }
 
-const currentDraft = () => adapter?.draft() || null;
+// ------------------------------------------------------------
+// Notas para la cocina ("sin cebolla", "arroz aparte"…)
+// ------------------------------------------------------------
+export const MAX_NOTE = 140;
+export const NOTE_IDEAS = {
+  bufe: ['Sin cebolla', 'Sin picante', 'Poco arroz', 'Arroz aparte', 'Cremas aparte', 'Bien cocido'],
+  nikkei: ['Sin cebolla', 'Sin picante', 'Salsas aparte', 'Poco arroz', 'Sin ajonjolí', 'Sin mayonesa'],
+};
+const cleanNote = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE);
+const NOTE_MARK = '📝 ';
+const withNote = (lines, note) => [...lines.filter((l) => !l.startsWith(NOTE_MARK)), ...(note ? [NOTE_MARK + note] : [])];
+
+/** El plato de la caja, con su nota (la nota la guarda esta lista, no la escena). */
+function currentDraft() {
+  const d = adapter?.draft() || null;
+  const note = data.notes[page];
+  if (!d || d.empty || !note) return d;
+  return { ...d, data: { ...d.data, note }, lines: withNote(d.lines, note) };
+}
+function setNote(target, text) {
+  const note = cleanNote(text);
+  if (target === 'now') {
+    if (note) data.notes[page] = note;
+    else delete data.notes[page];
+  } else {
+    const d = data.dishes.find((x) => x.uid === Number(target));
+    if (!d) return;
+    d.data = { ...d.data, note: note || undefined };
+    d.lines = withNote(d.lines, note);
+  }
+  write();
+}
 
 export function subtotal() {
   const d = currentDraft();
@@ -129,6 +163,7 @@ export function commitDraft({ silent = false } = {}) {
   const title = draftTitle(page);
   data.dishes.push({ uid: uid++, type: page, data: d.data, sub: d.sub, lines: d.lines, price: d.price });
   data.drafts[page] = null;
+  delete data.notes[page];
   write();
   bump();
   return title;
@@ -140,6 +175,7 @@ export function sync() {
   const d = currentDraft();
   if (!d) return; // la escena todavía está cargando: no pisar lo guardado
   data.drafts[page] = d.empty ? null : { ...d, data: d.data };
+  if (d.empty) delete data.notes[page]; // se vació la caja: la nota se va con el plato
   const own = adapter.ownLoose?.() || [];
   const kinds = adapter.looseKinds || [];
   for (const k of Object.keys(data.loose)) if (data.loose[k].src === page && kinds.includes(data.loose[k].kind)) delete data.loose[k];
@@ -149,16 +185,16 @@ export function sync() {
 export const savedDraft = () => data.drafts[page]?.data || null;
 
 export function clear() {
-  data = { dishes: [], loose: {}, drafts: {} };
+  data = { dishes: [], loose: {}, drafts: {}, notes: {} };
   write();
 }
 
 // Datos para el servidor (recalcula todo con sus precios)
 function dishPayload(d) {
   if (d.type === 'bufe') {
-    return { type: 'bufe', plateId: d.plateId, portions: d.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })), cremas: d.cremas.map((c) => c.id), deco: d.deco || [] };
+    return { type: 'bufe', plateId: d.plateId, portions: d.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })), cremas: d.cremas.map((c) => c.id), deco: d.deco || [], note: d.note || '', comboId: d.comboId || null };
   }
-  return { type: 'nikkei', hasRice: d.hasRice, piles: d.piles.map((p) => p.id), sauces: d.sauces.map((s) => s.id), sideId: d.sideId ?? null, deco: d.deco || [] };
+  return { type: 'nikkei', hasRice: d.hasRice, piles: d.piles.map((p) => p.id), sauces: d.sauces.map((s) => s.id), sideId: d.sideId ?? null, deco: d.deco || [], note: d.note || '' };
 }
 export function payload() {
   const d = currentDraft();
@@ -217,11 +253,15 @@ export function takeAction() {
     return null;
   }
 }
-/** Saca un plato de la lista para editarlo en esta escena. */
-export function takeDish(dishUid) {
+/** Saca un plato de la lista (para quitarlo o, con edit, para editarlo en esta escena con su nota). */
+export function takeDish(dishUid, { edit = false } = {}) {
   const i = data.dishes.findIndex((d) => d.uid === dishUid);
   if (i < 0) return null;
   const [d] = data.dishes.splice(i, 1);
+  if (edit && d.type === page) {
+    if (d.data.note) data.notes[page] = d.data.note;
+    else delete data.notes[page];
+  }
   write();
   return d;
 }
@@ -288,6 +328,7 @@ function payNow() {
 }
 
 export function openPanel() {
+  noteFor = null;
   paintPanel();
   panel.hidden = false;
   requestAnimationFrame(() => panel.classList.add('show'));
@@ -299,24 +340,41 @@ function closePanel() {
   pill.focus({ preventScroll: true });
 }
 
+let noteFor = null; // plato cuya nota se está escribiendo ('now' = el de la caja)
+function noteBlock(key, note, type) {
+  if (noteFor !== key) return note ? `<p class="pd-note">📝 ${esc(note)}</p>` : '';
+  return `<div class="pd-note-ed">
+      <label class="sr" for="pd-note-in">Nota para la cocina</label>
+      <textarea id="pd-note-in" maxlength="${MAX_NOTE}" rows="2" placeholder="Ej.: sin cebolla, arroz aparte, alergia al maní…">${esc(note || '')}</textarea>
+      <div class="pd-note-ideas">${NOTE_IDEAS[type].map((t) => `<button type="button" data-idea="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>
+      <div class="pd-note-acts"><small><span id="pd-note-n">${(note || '').length}</span>/${MAX_NOTE}</small>
+        <button type="button" data-note-cancel>Cancelar</button><button type="button" class="pri" data-note-save="${key}">Guardar nota</button></div>
+    </div>`;
+}
+const noteBtn = (key, note) => (noteFor === key ? '' : `<button type="button" data-note="${key}">📝 ${note ? 'Editar nota' : 'Nota'}</button>`);
+
 function paintPanel() {
+  // Si se está escribiendo una nota, no se pierde lo escrito al repintar
+  const typing = panel.querySelector('#pd-note-in');
+  const draftText = typing ? typing.value : null;
   const list = dishes();
   const cur = currentDraft();
   const loose = looseList();
   const row = (d, i) => `<li class="pd-dish" data-uid="${d.uid}">
       <span class="pd-ico" aria-hidden="true">${d.type === 'bufe' ? '🍛' : '🥗'}</span>
-      <div class="pd-txt"><strong>${esc(d.title)} <small>· ${esc(d.sub)}</small></strong><span>${esc(d.lines.join(' · '))}</span></div>
+      <div class="pd-txt"><strong>${esc(d.title)} <small>· ${esc(d.sub)}</small></strong><span>${esc(d.lines.filter((l) => !l.startsWith(NOTE_MARK)).join(' · '))}</span>
+      ${noteBlock(String(d.uid), d.data.note, d.type)}</div>
       <span class="pd-price">${soles(d.price)}</span>
-      <div class="pd-acts"><button type="button" data-edit="${d.uid}">Editar</button><button type="button" class="del" data-del="${d.uid}" aria-label="Quitar ${esc(d.title)}">Quitar</button></div>
+      <div class="pd-acts"><button type="button" data-edit="${d.uid}">Editar</button>${noteBtn(String(d.uid), d.data.note)}<button type="button" class="del" data-del="${d.uid}" aria-label="Quitar ${esc(d.title)}">Quitar</button></div>
     </li>`;
   const curRow =
     cur && !cur.empty
       ? `<li class="pd-dish now">
       <span class="pd-ico" aria-hidden="true">${page === 'bufe' ? '🍛' : '🥗'}</span>
-      <div class="pd-txt"><strong>${esc(draftTitle())} <small>· en la caja ahora</small></strong><span>${esc(cur.lines.join(' · ') || cur.sub)}</span>
-      ${cur.valid ? '' : `<em>${esc(cur.why || '')}</em>`}</div>
+      <div class="pd-txt"><strong>${esc(draftTitle())} <small>· ${esc(cur.sub)} · en la caja ahora</small></strong><span>${esc(cur.lines.filter((l) => !l.startsWith(NOTE_MARK)).join(' · ') || cur.sub)}</span>
+      ${cur.valid ? '' : `<em>${esc(cur.why || '')}</em>`}${noteBlock('now', data.notes[page], page)}</div>
       <span class="pd-price">${soles(cur.price)}</span>
-      <div class="pd-acts"><button type="button" data-close-dish ${cur.valid ? '' : 'disabled'}>Listo, guardar</button></div>
+      <div class="pd-acts"><button type="button" data-close-dish ${cur.valid ? '' : 'disabled'}>Listo, guardar</button>${noteBtn('now', data.notes[page])}</div>
     </li>`
       : '';
   const looseHtml = loose.length
@@ -343,12 +401,53 @@ function paintPanel() {
   panel.querySelector('.pd-total strong').textContent = soles(subtotal());
   panel.querySelector('.pd-total span').textContent = empty ? 'Subtotal' : `Subtotal · ${itemCount()} cosa${itemCount() === 1 ? '' : 's'}`;
   panel.querySelector('.pd-pay').disabled = empty;
+  const ta = panel.querySelector('#pd-note-in');
+  if (ta) {
+    if (draftText != null) ta.value = draftText;
+    const n = panel.querySelector('#pd-note-n');
+    ta.oninput = () => (n.textContent = String(ta.value.length));
+    ta.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        panel.querySelector('[data-note-save]').click();
+      }
+    };
+    if (draftText == null) {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
+  }
 }
 
 function onPanelClick(e) {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.classList.contains('pd-close')) return closePanel();
+  if (b.dataset.note) {
+    noteFor = b.dataset.note;
+    return paintPanel();
+  }
+  if (b.dataset.idea) {
+    const ta = panel.querySelector('#pd-note-in');
+    const cur = ta.value.trim().replace(/[,.]$/, '');
+    if (!cur.toLowerCase().includes(b.dataset.idea.toLowerCase())) ta.value = (cur ? `${cur}, ${b.dataset.idea.toLowerCase()}` : b.dataset.idea).slice(0, MAX_NOTE);
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+    return;
+  }
+  if (b.hasAttribute('data-note-cancel')) {
+    noteFor = null;
+    return paintPanel();
+  }
+  if (b.dataset.noteSave) {
+    const text = panel.querySelector('#pd-note-in').value;
+    noteFor = null;
+    panel.querySelector('#pd-note-in').remove(); // que el repintado no recupere lo escrito
+    setNote(b.dataset.noteSave, text);
+    if (b.dataset.noteSave === 'now') adapter?.onListChange?.();
+    toast(cleanNote(text) ? 'Nota guardada: la cocina la verá en tu plato.' : 'Nota quitada.');
+    return;
+  }
   if (b.dataset.del) {
     const d = dishes().find((x) => x.uid === Number(b.dataset.del));
     takeDish(Number(b.dataset.del));
@@ -358,6 +457,7 @@ function onPanelClick(e) {
   }
   if (b.dataset.drop) {
     data.drafts[b.dataset.drop] = null;
+    delete data.notes[b.dataset.drop];
     write();
     return;
   }
@@ -367,7 +467,7 @@ function onPanelClick(e) {
     closePanel();
     if (d.type === page) {
       const saved = commitDraft({ silent: true });
-      takeDish(d.uid);
+      takeDish(d.uid, { edit: true });
       adapter.load(d.data);
       toast(saved ? `${saved} guardado. Editando el otro plato.` : 'Edítalo en la caja y vuelve a guardarlo.');
     } else goTo(d.type, { act: 'edit', uid: d.uid });
@@ -497,6 +597,7 @@ export function initPedido(opts) {
     const title = draftTitle(p);
     data.dishes.push({ uid: uid++, type: p, data: d.data, sub: d.sub, lines: d.lines, price: d.price });
     data.drafts[p] = null;
+    delete data.notes[p];
     setTimeout(() => toast(`Tu ${title} quedó guardado en 🧾 Tu pedido.`), 900);
   }
   write();

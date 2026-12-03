@@ -12,6 +12,7 @@ import { adminRouter, UPLOADS_DIR } from './admin.js';
 import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
 import { applyCoupon, getSettings, storeRouter } from './store.js';
 import { storeStatus } from './storeRules.js';
+import { publicCombos } from './comboRules.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -91,8 +92,9 @@ app.get('/api/assets/:key', async (req, res) => {
 app.get('/api/menu', async (req, res) => {
   try {
     const menu = await loadMenu();
+    const combos = publicCombos((await getSettings()).combos, indexMenu(menu));
     res.setHeader('Cache-Control', 'no-cache');
-    res.json({ ...menu, deliveryFee: DELIVERY_FEE, locations: LOCATIONS, tips: ALLOWED_TIPS });
+    res.json({ ...menu, combos, deliveryFee: DELIVERY_FEE, locations: LOCATIONS, tips: ALLOWED_TIPS });
   } catch (err) {
     console.error('Error leyendo el menú:', err.message);
     res.status(503).json({ error: 'No se pudo cargar el menú. Intenta de nuevo.' });
@@ -122,7 +124,10 @@ app.post('/api/orders', async (req, res) => {
   if (req.body && (req.body.kind === 'bufe' || req.body.kind === 'pedido')) {
     try {
       const index = indexMenu(await loadMenu());
-      result = req.body.kind === 'pedido' ? validateCartOrder(req.body, index) : validateBufeOrder(req.body, index);
+      result =
+        req.body.kind === 'pedido'
+          ? validateCartOrder(req.body, index, { combos: (await getSettings()).combos || [] })
+          : validateBufeOrder(req.body, index);
     } catch (err) {
       console.error('Error leyendo el menú:', err.message);
       return res.status(503).json({ error: 'No se pudo validar el pedido. Intenta de nuevo.' });

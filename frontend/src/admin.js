@@ -1,7 +1,7 @@
 // Panel del dueño: secciones, platos, fotos (se recortan solas) y porciones del día.
 import { shortSoles, stockLevel, trayImage } from './bufeLogic.js';
 import { initOrdersUi, startOrders, stopOrders } from './adminOrders.js';
-import { initTiendaUi, showTiendaView } from './adminTienda.js';
+import { initTiendaUi, refreshStockAlerts, showTiendaView } from './adminTienda.js';
 
 const API = '/api/admin';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -577,6 +577,7 @@ function showApp() {
   setView(location.hash.slice(1));
   load().catch(() => {});
   startOrders({ api, toast, confirmBox: (t, x, ok, danger) => confirmBox(t, x, ok, danger, 'No, volver') });
+  refreshStockAlerts();
 }
 
 if (token) {

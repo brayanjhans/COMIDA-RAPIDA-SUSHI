@@ -51,6 +51,7 @@ try {
   // Columnas para que el dueño configure el menú desde la base de datos
   const addCols = [
     ['menu_categories', 'main', "TINYINT(1) NOT NULL DEFAULT 0 AFTER kind"],
+    ['order_items', 'note', 'VARCHAR(160) NULL AFTER quantity'],
     ['menu_categories', 'hot', "TINYINT(1) NOT NULL DEFAULT 0 AFTER main"],
     ['menu_items', 'serve', "ENUM('esparcido', 'pieza') NOT NULL DEFAULT 'esparcido' AFTER color"],
     ['menu_items', 'hot', 'TINYINT(1) NULL AFTER serve'],

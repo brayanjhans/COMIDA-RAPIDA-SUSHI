@@ -31,7 +31,7 @@
       <h1>Panel del dueño</h1>
       <nav class="views" aria-label="Secciones del panel">
         <button type="button" data-view="pedidos">🧾 Pedidos <span id="orders-badge" class="views-badge" hidden></span></button>
-        <button type="button" data-view="carta">🍽️ Carta</button>
+        <button type="button" data-view="carta">🍽️ Carta <span id="stock-badge" class="views-badge warn" hidden></span></button>
         <button type="button" data-view="reportes">📊 Reportes</button>
         <button type="button" data-view="tienda">🏪 Tienda <span id="store-dot" class="views-dot" hidden></span></button>
         <button type="button" data-view="cupones">🎟️ Cupones</button>
@@ -63,6 +63,7 @@
           <button id="ord-sound" type="button" class="btn ghost small" aria-pressed="true">🔔 Sonido</button>
         </div>
       </div>
+      <div id="stock-alert" class="stock-alert" role="region" aria-label="Stock bajo" hidden></div>
       <div id="ord-stats" class="stats"></div>
       <p id="ord-empty" class="ord-empty" hidden>Todavía no hay pedidos este día. Cuando entre uno, aparecerá aquí con un sonido.</p>
       <div id="ord-board" class="board"></div>
@@ -116,6 +117,39 @@
         </div>
         <button type="submit" class="btn primary">Guardar cambios</button>
       </form>
+
+      <section class="card cb-card" aria-labelledby="cb-title">
+        <div class="cb-head">
+          <div>
+            <h3 id="cb-title">Menú del día y combos</h3>
+            <p class="muted">Un plato ya armado, con entrada o bebida, a precio cerrado. Sale primero en la carta del Bufé.</p>
+          </div>
+          <button id="cb-new" type="button" class="btn primary small">+ Nuevo combo</button>
+        </div>
+        <div id="cb-list" class="cb-list"></div>
+        <form id="cb-form" class="cb-form" hidden>
+          <div class="st-grid">
+            <label>Nombre <input id="cb-name" type="text" maxlength="40" required placeholder="Menú del día" /></label>
+            <label>Precio (S/) <input id="cb-price" type="number" min="1" max="500" step="0.5" required placeholder="15" /></label>
+            <label>Plato <select id="cb-plate" required></select></label>
+          </div>
+          <label class="cb-desc">Descripción corta (opcional) <input id="cb-desc" type="text" maxlength="90" placeholder="De lunes a viernes, hasta agotar stock" /></label>
+          <fieldset class="cb-pick">
+            <legend>Porciones del plato <small id="cb-pn" class="muted"></small></legend>
+            <div id="cb-portions" class="cb-chips"></div>
+          </fieldset>
+          <fieldset class="cb-pick">
+            <legend>Incluye (entrada, bebida o postre) <small class="muted">· opcional, hasta 4</small></legend>
+            <div id="cb-extras" class="cb-chips"></div>
+          </fieldset>
+          <p id="cb-calc" class="cb-calc" aria-live="polite"></p>
+          <label class="chk"><input id="cb-active" type="checkbox" checked /> Visible en la carta</label>
+          <div class="cb-acts">
+            <button type="button" id="cb-cancel" class="btn ghost">Cancelar</button>
+            <button type="submit" class="btn primary">Guardar combo</button>
+          </div>
+        </form>
+      </section>
     </section>
 
     <!-- Cupones -->

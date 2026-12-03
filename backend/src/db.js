@@ -83,8 +83,8 @@ export async function saveOrder(order) {
     }
 
     await conn.query(
-      'INSERT INTO order_items (order_id, dish, item_type, item_id, item_name, unit_price, quantity) VALUES ?',
-      [order.items.map((it) => [orderId, it.dish ?? null, it.type, it.id, it.name, it.unitPrice, it.quantity])],
+      'INSERT INTO order_items (order_id, dish, item_type, item_id, item_name, unit_price, quantity, note) VALUES ?',
+      [order.items.map((it) => [orderId, it.dish ?? null, it.type, it.id, it.name, it.unitPrice, it.quantity, it.note || null])],
     );
 
     await conn.commit();

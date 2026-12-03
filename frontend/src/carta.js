@@ -156,6 +156,39 @@ function bufeSections() {
     tag: it.badge,
     left: left(it),
   });
+  // Menú del día y combos: primero, porque es lo más rápido de pedir
+  const itemById = new Map(m.categories.flatMap((x) => x.items.map((it) => [it.id, { ...it, main: Boolean(x.main) }])));
+  const combos = (m.combos || []).filter((cb) => [...cb.portions, ...cb.extras].every((id) => itemById.has(id)));
+  if (combos.length) {
+    secs.push({
+      group: 'bufe',
+      id: 'combos',
+      title: 'Menú del día y combos',
+      note: 'Plato listo a precio cerrado',
+      cards: combos.map((cb) => {
+        const main = cb.portions.map((id) => itemById.get(id)).find((it) => it.main) || itemById.get(cb.portions[0]);
+        const on = here && c.combo?.(cb.id);
+        const save = cb.regular && cb.regular > cb.price ? cb.regular - cb.price : 0;
+        const plate = m.plates.find((p) => p.id === cb.plateId);
+        return {
+          id: cb.id,
+          name: cb.name,
+          price: cb.price,
+          img: `<img src="${esc(main.portionImage || main.image)}" alt="" loading="lazy" decoding="async" />`,
+          note: save ? `Ahorras S/ ${save.toFixed(2).replace(/\.00$/, '')}` : '',
+          tag: 'oferta',
+          out: cb.soldOut,
+          desc: `${cb.desc ? `${cb.desc} · ` : ''}${cb.portions.map((id) => itemById.get(id).name).join(', ')}${cb.extras.length ? ` + ${cb.extras.map((id) => itemById.get(id).name).join(', ')}` : ''}${plate ? ` · ${plate.name}` : ''}`,
+          btn: {
+            act: 'combo',
+            label: cb.soldOut ? 'Agotado' : on ? '✓ En tu caja' : here ? '+ Pedir este menú' : '+ Pedir en el Bufé ↗',
+            on,
+            disabled: cb.soldOut || on,
+          },
+        };
+      }),
+    });
+  }
   for (const cat of m.categories) {
     if (!cat.items.length) continue;
     if (cat.kind === 'porcion') {
@@ -494,7 +527,7 @@ function spy() {
 }
 
 // Qué acción pertenece a qué escena
-const OWNER = { serve: 'bufe', crema: 'bufe', extra: 'bufe', add: 'nikkei', sauce: 'nikkei', side: 'nikkei', sig: 'nikkei', drink: 'nikkei', nside: 'nikkei' };
+const OWNER = { combo: 'bufe', serve: 'bufe', crema: 'bufe', extra: 'bufe', add: 'nikkei', sauce: 'nikkei', side: 'nikkei', sig: 'nikkei', drink: 'nikkei', nside: 'nikkei' };
 
 function onClick(e) {
   const b = e.target.closest('button[data-act]');

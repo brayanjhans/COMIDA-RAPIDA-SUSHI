@@ -15,6 +15,8 @@ import {
   storeStatus,
 } from './storeRules.js';
 import { createHash, randomBytes } from 'node:crypto';
+import { indexMenu, loadMenu } from './catalog.js';
+import { describeCombos, normalizeCombos } from './comboRules.js';
 
 // (no se importa de tracking.js para no crear un ciclo accounts → store → tracking → accounts)
 const sha256Hex = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -44,6 +46,8 @@ const DEFAULTS = {
   yapeNumber: '',
   yapeName: '',
   whatsapp: '',
+  combos: [], // menú del día y combos del Bufé (ver comboRules.js)
+  lowStock: 5, // avisar al dueño cuando queden estas porciones o menos
 };
 let cache = null;
 let cacheAt = 0;
@@ -168,8 +172,45 @@ storeAdminRouter.put('/settings', wrap(async (req, res) => {
   if ('yapeNumber' in b) patch.yapeNumber = onlyDigits(b.yapeNumber, 9);
   if ('yapeName' in b) patch.yapeName = String(b.yapeName || '').trim().slice(0, 60);
   if ('whatsapp' in b) patch.whatsapp = onlyDigits(b.whatsapp, 15);
+  if ('lowStock' in b) {
+    const n = Number(b.lowStock);
+    if (!Number.isInteger(n) || n < 0 || n > 99) throw bad('El aviso de stock va de 0 a 99 porciones.');
+    patch.lowStock = n;
+  }
   const s = await saveSettings(patch);
   res.json({ ...s, status: storeStatus(s), paymentLabels: PAYMENT_METHODS });
+}));
+
+// ------------------------------------------------------------
+// Menú del día y combos
+// ------------------------------------------------------------
+storeAdminRouter.get('/combos', wrap(async (req, res) => {
+  const index = indexMenu(await loadMenu());
+  const s = await getSettings({ fresh: true });
+  res.json({ combos: describeCombos(s.combos, index) });
+}));
+
+storeAdminRouter.put('/combos', wrap(async (req, res) => {
+  const index = indexMenu(await loadMenu());
+  const r = normalizeCombos(req.body?.combos, index);
+  if (!r.ok) throw bad(r.error);
+  const s = await saveSettings({ combos: r.value });
+  res.json({ combos: describeCombos(s.combos, index) });
+}));
+
+// ------------------------------------------------------------
+// Aviso de stock bajo: lo que se está acabando hoy
+// ------------------------------------------------------------
+storeAdminRouter.get('/stock-alerts', wrap(async (req, res) => {
+  const s = await getSettings();
+  const [rows] = await pool.execute(
+    `SELECT i.id, i.name, i.image, i.stock_left AS stockLeft, i.stock_total AS stockTotal, c.name AS category
+       FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+      WHERE i.available = 1 AND i.stock_total IS NOT NULL AND i.stock_left <= ?
+      ORDER BY i.stock_left, i.name`,
+    [s.lowStock],
+  );
+  res.json({ threshold: s.lowStock, items: rows });
 }));
 
 storeAdminRouter.get('/coupons', wrap(async (req, res) => {
