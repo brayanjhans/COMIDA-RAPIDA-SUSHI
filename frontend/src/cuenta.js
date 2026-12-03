@@ -112,7 +112,7 @@ function renderOrders(orders) {
           const live = ACTIVE.includes(o.status);
           return `<li class="${live ? 'live' : ''}"><span class="ao-num">#${esc(o.number)}</span><strong class="ao-total">${soles(o.total)}</strong><span class="ao-when">${esc(when)} · ${o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span><span class="ao-status s-${esc(o.status)}">${esc(statusLabel(o.status, o.deliveryMode) || STATUS[o.status])}</span>${
             live ? `<button type="button" class="ao-track" data-track="${esc(o.number)}">Seguir mi pedido ↗</button>` : ''
-          }</li>`;
+          }${o.canRepeat && o.status !== 'cancelled' ? `<button type="button" class="ao-again" data-again="${esc(o.number)}">🔁 Pedir de nuevo</button>` : ''}</li>`;
         })
         .join('')
     : '<li class="acct-empty">Aún no tienes pedidos. ¡Sírvete el primero!</li>';
@@ -353,6 +353,13 @@ export function initCuenta({ apiBase }) {
   $('#acct-close').addEventListener('click', closeAccount);
   el.cont.addEventListener('click', closeAccount);
   el.orders.addEventListener('click', (e) => {
+    const again = e.target.closest('[data-again]');
+    if (again) {
+      // La tienda (pedido.js) lo pone en "Tu pedido" con la carta y los precios de hoy
+      closeAccount();
+      window.dispatchEvent(new CustomEvent('pp:repeat', { detail: { number: again.dataset.again } }));
+      return;
+    }
     const b = e.target.closest('[data-track]');
     if (!b) return;
     closeAccount();

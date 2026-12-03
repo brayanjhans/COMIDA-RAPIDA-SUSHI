@@ -52,3 +52,25 @@ test('normalizeCoupon y normalizeRating', () => {
   assert.deepEqual(normalizeRating({ stars: 5, comment: '  muy   rico ' }).value, { stars: 5, comment: 'muy rico' });
   assert.equal(normalizeRating({ stars: 0 }).ok, false);
 });
+
+// ---------------- Pedidos programados ----------------
+import { checkSchedule, scheduleSlots, DEFAULT_HOURS as H } from '../src/storeRules.js';
+test('Programar: horas de hoy desde 45 min después, cada 15 min, hasta antes de cerrar', () => {
+  const now = new Date('2026-12-03T17:07:00Z'); // 12:07 en Lima
+  const slots = scheduleSlots({ hours: H }, now);
+  assert.equal(slots[0], '13:00');
+  assert.equal(slots.at(-1), '21:45');
+  assert.deepEqual(scheduleSlots({ hours: H, paused: true }, now), []);
+  // Antes de abrir (8:00) se puede programar para cuando abramos
+  assert.equal(scheduleSlots({ hours: H }, new Date('2026-12-03T13:00:00Z'))[0], '11:00');
+  // Ya cerró: nada más hoy
+  assert.deepEqual(scheduleSlots({ hours: H }, new Date('2026-12-04T03:30:00Z')), []);
+});
+test('Programar: valida la hora elegida y la guarda en hora de Lima', () => {
+  const now = new Date('2026-12-03T17:07:00Z');
+  const ok = checkSchedule({ hours: H }, '13:30', now);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.at.toISOString(), '2026-12-03T18:30:00.000Z');
+  assert.equal(checkSchedule({ hours: H }, '12:30', now).ok, false);
+  assert.equal(checkSchedule({ hours: H }, '25:00', now).ok, false);
+});

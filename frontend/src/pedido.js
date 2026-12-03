@@ -4,6 +4,8 @@
 // Cada escena (página) arma UN plato a la vez ("el que está en la caja"). Al terminarlo, o al cambiar de escena,
 // ese plato pasa a la lista y se puede seguir con otro. Desde la lista se edita o se quita cualquiera.
 import './pedido.css';
+import { authHeaders, getUser } from './cuenta.js';
+import { trackedOrders } from './seguimiento.js';
 
 const KEY = 'pp_pedido';
 const ACTION_KEY = 'pp_accion';
@@ -186,6 +188,8 @@ export const savedDraft = () => data.drafts[page]?.data || null;
 
 export function clear() {
   data = { dishes: [], loose: {}, drafts: {}, notes: {} };
+  sessionStorage.removeItem(SUGGEST_KEY);
+  lastOrder = undefined; // el que se acaba de pedir pasa a ser "lo de siempre"
   write();
 }
 
@@ -200,8 +204,14 @@ export function payload() {
   const d = currentDraft();
   const list = data.dishes.map((x) => x.data);
   if (d && !d.empty && d.valid) list.push(d.data);
+  // Copia de cómo se armó (con títulos y notas) para poder repetirlo otro día
+  const cart = {
+    dishes: [...data.dishes, ...(d && !d.empty && d.valid ? [{ type: page, data: d.data, sub: d.sub, lines: d.lines }] : [])].map((x) => ({ type: x.type, data: x.data, sub: x.sub, lines: x.lines })),
+    loose: looseList().map((v) => ({ src: v.src, kind: v.kind, id: v.id, qty: v.qty })),
+  };
   return {
     kind: 'pedido',
+    cart,
     dishes: list.map(dishPayload),
     extras: looseOf('bufe', 'extra'),
     sides: looseOf('nikkei', 'side'),
@@ -327,6 +337,138 @@ function payNow() {
   adapter?.pay?.();
 }
 
+// ------------------------------------------------------------
+// "Pedir de nuevo": vuelve a poner un pedido anterior en la lista (revisado con la carta y el stock de hoy)
+// ------------------------------------------------------------
+let lastOrder; // undefined = no buscado · null = no hay · { number, total }
+let lastAt = 0;
+async function findLastOrder() {
+  if (lastOrder !== undefined && Date.now() - lastAt < 60_000) return;
+  lastAt = Date.now();
+  let found = null;
+  try {
+    if (getUser()) {
+      const r = await fetch('/api/account/me', { headers: authHeaders(), cache: 'no-store' });
+      const o = r.ok ? (await r.json()).orders.find((x) => x.canRepeat && x.status !== 'cancelled') : null;
+      if (o) found = { number: o.number, total: o.total };
+    }
+    if (!found && trackedOrders()[0]) found = { number: trackedOrders()[0].number, total: 0 };
+  } catch {
+    /* sin "lo de siempre" */
+  }
+  const changed = found?.number !== lastOrder?.number;
+  lastOrder = found;
+  if (changed && panel?.classList.contains('show') && isEmpty()) paintPanel();
+}
+
+export async function repeatOrder(number) {
+  const token = trackedOrders().find((o) => o.number === number)?.token;
+  let j;
+  try {
+    const r = await fetch(`/api/orders/${encodeURIComponent(number)}/repeat`, {
+      headers: { ...authHeaders(), ...(token ? { 'X-Track-Token': token } : {}) },
+      cache: 'no-store',
+    });
+    j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      toast(j.error || 'No se pudo repetir ese pedido.');
+      if (r.status === 404 && lastOrder?.number === number) lastOrder = null;
+      if (panel.classList.contains('show')) paintPanel();
+      return false;
+    }
+  } catch {
+    toast('Error de conexión. Intenta de nuevo.');
+    return false;
+  }
+  commitDraft({ silent: true }); // lo que estaba en la caja se queda en la lista
+  let full = 0;
+  for (const d of j.dishes) {
+    if (data.dishes.length >= MAX_DISHES) full++;
+    else data.dishes.push({ uid: uid++, ...d });
+  }
+  for (const v of j.loose) {
+    const k = `${v.src}:${v.kind}:${v.id}`;
+    data.loose[k] = { ...v, qty: Math.min(20, (data.loose[k]?.qty || 0) + v.qty) };
+  }
+  write();
+  adapter?.onLooseChange?.(looseOf(page));
+  adapter?.onListChange?.();
+  bump();
+  openPanel();
+  const notes = [...j.changed, ...j.skipped, ...(full ? [`No entraron ${full} plato(s): máximo ${MAX_DISHES} por pedido.`] : [])];
+  if (notes.length) ask(`🔁 Pusimos tu pedido #${esc(number)} con los precios de hoy, pero ojo:<br />${notes.map((n) => `• ${esc(n)}`).join('<br />')}`, [{ label: 'Entendido', run: () => {} }]);
+  else toast(`🔁 Listo: tu pedido #${number} está en 🧾 Tu pedido, con los precios de hoy.`);
+  return true;
+}
+window.addEventListener('pp:repeat', (e) => e.detail?.number && repeatOrder(e.detail.number));
+
+// ------------------------------------------------------------
+// Antes de pagar: "¿Le agregas una chicha?" si no hay bebida (o un postre si no hay postre). Una vez por pedido.
+// ------------------------------------------------------------
+const SUGGEST_KEY = 'pp_sugerido';
+const DRINK_CAT = /^(bebidas|gaseosas|refrescos|jugos)$/;
+const DESSERT_CAT = /^postres?$/;
+let menuCache = null;
+async function extrasMenu() {
+  if (menuCache && Date.now() - menuCache.at < 60_000) return menuCache.cats;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const r = await fetch('/api/menu', { signal: ctrl.signal });
+    const m = await r.json();
+    menuCache = { at: Date.now(), cats: m.categories.filter((c) => c.kind === 'extra') };
+    return menuCache.cats;
+  } finally {
+    clearTimeout(t);
+  }
+}
+function pickSuggestion(cats) {
+  const ofCat = (re) => cats.filter((c) => re.test(c.id) || re.test(c.name.toLowerCase())).flatMap((c) => c.items);
+  const drinks = ofCat(DRINK_CAT);
+  const desserts = ofCat(DESSERT_CAT);
+  const inOrder = (items) => {
+    const ids = new Set(items.map((i) => i.id));
+    if (Object.values(data.loose).some((v) => v.qty > 0 && ids.has(v.id))) return true;
+    // Bebidas de Nikkei o incluidas en un menú del día
+    if (items === drinks && Object.values(data.loose).some((v) => v.qty > 0 && v.kind === 'drink')) return true;
+    return [...data.dishes.map((d) => d.data), currentDraft()?.data].some((x) => x?.comboExtras?.some((id) => ids.has(id)));
+  };
+  const free = (it) => it.available !== false && (it.stockLeft == null || it.stockLeft > (looseOf('bufe', 'extra')[it.id] || 0));
+  // El primero que el dueño puso en la carta (ej. la chicha morada en Refrescos)
+  const cheapest = (items) => items.find(free);
+  if (drinks.length && !inOrder(drinks)) return cheapest(drinks) && { kind: 'drink', item: cheapest(drinks), why: 'Tu pedido no tiene bebida.' };
+  if (desserts.length && !inOrder(desserts)) return cheapest(desserts) && { kind: 'dessert', item: cheapest(desserts), why: '¿Algo dulce para cerrar?' };
+  return null;
+}
+/** La escena llama a esto antes de abrir el pago: si falta bebida o postre, lo ofrece una vez. */
+export async function beforePay(go) {
+  if (sessionStorage.getItem(SUGGEST_KEY) || isEmpty()) return go();
+  let sug = null;
+  try {
+    sug = pickSuggestion(await extrasMenu());
+  } catch {
+    /* sin sugerencia: se paga directo */
+  }
+  if (!sug) return go();
+  sessionStorage.setItem(SUGGEST_KEY, '1'); // no insistir: una sola vez por pedido
+  const it = sug.item;
+  const pic = it.image ? `<img class="pd-sug-img" src="${esc(it.image)}" alt="" />` : '';
+  ask(`${pic}<span>${esc(sug.why)} ¿Le agregas <b>${esc(it.name)}</b> por <b>${soles(it.price)}</b>?</span>`, [
+    {
+      label: `Sí, agregar ${soles(it.price)}`,
+      run: () => {
+        const cur = looseOf('bufe', 'extra')[it.id] || 0;
+        setLoose('bufe', 'extra', it.id, cur + 1, it.name, it.price);
+        if (page === 'bufe') adapter?.onLooseChange?.(looseOf('bufe'));
+        bump();
+        toast(`${it.name} agregado a tu pedido.`);
+        go();
+      },
+    },
+    { label: 'No, gracias', run: go },
+  ]);
+}
+
 export function openPanel() {
   noteFor = null;
   paintPanel();
@@ -395,8 +537,12 @@ function paintPanel() {
         <div class="pd-acts"><button type="button" data-more="${other[0]}">Ir a terminarlo</button><button type="button" class="del" data-drop="${other[0]}">Quitar</button></div></li>`
     : '';
   const empty = !list.length && !curRow && !loose.length && !otherRow;
+  if (empty) findLastOrder();
+  const again = empty && lastOrder
+    ? `<div class="pd-again"><span aria-hidden="true">🔁</span><div><strong>¿Lo de siempre?</strong><small>Tu pedido #${esc(lastOrder.number)}${lastOrder.total ? ` · ${soles(lastOrder.total)}` : ''}, con sus notas y decoración</small></div><button type="button" data-again="${esc(lastOrder.number)}">Pedir de nuevo</button></div>`
+    : '';
   panel.querySelector('.pd-body').innerHTML = empty
-    ? '<p class="pd-empty">Tu pedido está vacío.<br />Arma un plato del Bufé criollo o un bowl Nikkei: puedes pedir varios en la misma lista.</p>'
+    ? `<p class="pd-empty">Tu pedido está vacío.<br />Arma un plato del Bufé criollo o un bowl Nikkei: puedes pedir varios en la misma lista.</p>${again}`
     : `${list.length || curRow || otherRow ? `<h3>Platos y bowls</h3><ul class="pd-dishes">${list.map(row).join('')}${curRow}${otherRow}</ul>` : ''}${looseHtml}`;
   panel.querySelector('.pd-total strong').textContent = soles(subtotal());
   panel.querySelector('.pd-total span').textContent = empty ? 'Subtotal' : `Subtotal · ${itemCount()} cosa${itemCount() === 1 ? '' : 's'}`;
@@ -423,6 +569,11 @@ function onPanelClick(e) {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.classList.contains('pd-close')) return closePanel();
+  if (b.dataset.again) {
+    b.disabled = true;
+    b.textContent = 'Armando…';
+    return repeatOrder(b.dataset.again);
+  }
   if (b.dataset.note) {
     noteFor = b.dataset.note;
     return paintPanel();

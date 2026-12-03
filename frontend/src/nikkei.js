@@ -1865,6 +1865,7 @@ import * as deco from './decoracion.js';
     anotherLabel: 'Armar otro bowl',
     subtotal: () => pedido.subtotal(),
     payload: () => pedido.payload(), // todos los bowls y platos de tu pedido en una sola lista
+    beforeOpen: (go) => pedido.beforePay(go),
     onOpenChange: syncBodyState,
     onPlaced: () => {
       // Todo se pidió: el bowl y la lista quedan vacíos para el siguiente pedido

@@ -45,6 +45,8 @@ function patchTracked(number, patch) {
   writeTracked(list);
 }
 const tokenFor = (number) => readTracked().find((o) => o.number === number)?.token || '';
+/** Últimos pedidos de este navegador (para "Pedir de nuevo" sin cuenta). */
+export const trackedOrders = () => readTracked().map((o) => ({ number: o.number, token: o.token || '' }));
 
 // ------------------------------------------------------------
 // Textos
@@ -71,6 +73,12 @@ function headline(o) {
   switch (o.status) {
     case 'pending':
     case 'preparing': {
+      if (eta?.scheduled) {
+        return {
+          title: `⏰ ${eta.kind === 'arrive' ? 'Llega' : 'Listo'} a las ${hhmm(eta.at)}`,
+          sub: o.status === 'pending' ? 'Pedido programado: lo empezamos a preparar a tiempo' : 'Estamos preparando tu pedido 🍳',
+        };
+      }
       const title = eta ? (eta.kind === 'arrive' ? `Llega aprox. ${hhmm(eta.at)}` : `Listo aprox. ${hhmm(eta.at)}`) : 'Recibimos tu pedido';
       const sub = o.status === 'pending' ? 'El local está confirmando tu pedido' : 'Estamos preparando tu pedido 🍳';
       return { title, sub };

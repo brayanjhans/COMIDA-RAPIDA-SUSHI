@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_phone VARCHAR(25)  NOT NULL,
   delivery_mode  ENUM('pickup', 'delivery') NOT NULL,
   location       VARCHAR(150) NOT NULL,
+  scheduled_for  DATETIME NULL,
   -- delivery: referencia y ubicación que marcó el cliente en el mapa
   address_ref    VARCHAR(150) NULL,
   dest_lat       DECIMAL(9, 6) NULL,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS orders (
   coupon_code    VARCHAR(20)  NULL,
   discount       DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total          DECIMAL(10, 2) NOT NULL,
+  cart_json      MEDIUMTEXT NULL,
   status         ENUM('pending', 'preparing', 'ready', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
   -- hash del código con el que el cliente (aunque no tenga cuenta) sigue su pedido
   track_hash     CHAR(64)     NULL,

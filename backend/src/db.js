@@ -30,8 +30,8 @@ export async function saveOrder(order) {
       `INSERT INTO orders
          (order_kind, customer_id, track_hash, customer_name, customer_phone, delivery_mode, location,
           address_ref, dest_lat, dest_lng, tip_pct, subtotal, delivery_fee, tip_amount,
-          payment_method, coupon_code, discount, total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          payment_method, coupon_code, discount, total, scheduled_for, cart_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.kind || 'nikkei',
         order.customerId || null,
@@ -51,6 +51,8 @@ export async function saveOrder(order) {
         order.couponCode || null,
         order.discount || 0,
         order.total,
+        order.scheduledFor || null,
+        order.cart || null,
       ],
     );
 

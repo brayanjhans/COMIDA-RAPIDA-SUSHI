@@ -7,6 +7,9 @@ import { pool } from './db.js';
 import { cleanPoint, nearestStore, readyAt, STORES } from './deliveryRules.js';
 import { route } from './routing.js';
 import { normalizeRating, PAYMENT_METHODS } from './storeRules.js';
+import { indexMenu, loadMenu } from './catalog.js';
+import { rebuildCart } from './repeatRules.js';
+import { getSettings } from './store.js';
 
 export const sha256Hex = (s) => createHash('sha256').update(String(s)).digest('hex');
 const safeEqualHex = (a, b) =>
@@ -26,7 +29,7 @@ const num = (v) => (v == null ? null : Number(v));
 const ORDER_COLUMNS = `id, order_number AS number, status, delivery_mode AS deliveryMode, location, address_ref AS addressRef,
   dest_lat AS destLat, dest_lng AS destLng, total, delivery_fee AS deliveryFee, customer_id AS customerId,
   customer_name AS name, customer_phone AS phone, track_hash AS trackHash, courier_hash AS courierHash,
-  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, courier_name AS courierName, payment_method AS paymentMethod, discount, rating, created_at AS createdAt, updated_at AS updatedAt`;
+  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, courier_name AS courierName, payment_method AS paymentMethod, discount, rating, scheduled_for AS scheduledFor, created_at AS createdAt, updated_at AS updatedAt`;
 
 async function findOrder(number) {
   if (!NUMBER_RE.test(number)) return null;
@@ -59,6 +62,13 @@ function mapData(o) {
 async function etaData(o, m) {
   const now = Date.now();
   if (o.status === 'pending' || o.status === 'preparing') {
+    // Programado: la hora la eligió el cliente (listo para recoger o en su puerta a esa hora)
+    if (o.scheduledFor && new Date(o.scheduledFor).getTime() > now) {
+      const at = new Date(o.scheduledFor);
+      if (o.deliveryMode === 'pickup' || !m.dest || !m.store) return { eta: { kind: 'ready', at, scheduled: true } };
+      const r = await route(m.store, m.dest);
+      return { eta: { kind: 'arrive', at, scheduled: true, km: round1(r.km) }, route: r.coords };
+    }
     const ready = readyAt(o.createdAt, o.deliveryMode === 'pickup' ? o.location : m.store?.name, now);
     if (o.deliveryMode === 'pickup' || !m.dest || !m.store) return { eta: { kind: 'ready', at: ready } };
     const r = await route(m.store, m.dest);
@@ -115,9 +125,26 @@ trackRouter.get('/:number/track', wrap(async (req, res) => {
     payment: PAYMENT_METHODS[o.paymentMethod] || null,
     discount: Number(o.discount || 0),
     rating: o.rating ?? null,
+    scheduledFor: o.scheduledFor || null,
     ...m,
     ...(await etaData(o, m)),
   });
+}));
+
+// "Pedir de nuevo": el mismo pedido, revisado con la carta y el stock de hoy
+trackRouter.get('/:number/repeat', wrap(async (req, res) => {
+  const o = await findOrder(String(req.params.number));
+  if (!o) return notFound(res);
+  const token = String(req.get('x-track-token') || '');
+  let allowed = Boolean(token && safeEqualHex(sha256Hex(token), o.trackHash));
+  if (!allowed && o.customerId) allowed = (await customerFromRequest(req).catch(() => null))?.id === o.customerId;
+  if (!allowed) return notFound(res);
+  const [[row]] = await pool.execute('SELECT cart_json AS cart FROM orders WHERE id = ?', [o.id]);
+  if (!row?.cart) return res.status(404).json({ error: 'Ese pedido es antiguo y no se puede repetir automáticamente.' });
+  const index = indexMenu(await loadMenu());
+  const cart = rebuildCart(row.cart, index, (await getSettings()).combos || []);
+  if (!cart.dishes.length && !cart.loose.length) return res.status(409).json({ error: 'Nada de ese pedido está disponible hoy.', ...cart });
+  res.json({ number: o.number, ...cart });
 }));
 
 // Calificación: una sola vez y solo cuando el pedido ya llegó

@@ -25,6 +25,20 @@ const TYPE_LABEL = {
 const POLL_MS = 6000;
 const LATE_MIN = 15; // un pedido recibido hace más de esto se marca en rojo
 
+// Pedidos programados: la cocina empieza un rato antes de la hora que eligió el cliente
+const LEAD_MIN = { pickup: 20, delivery: 45 };
+const hm = (d) => new Date(d).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+const startAt = (o) => (o.scheduledFor ? new Date(o.scheduledFor).getTime() - (LEAD_MIN[o.deliveryMode] || 20) * 60_000 : null);
+/** Programado y todavía no es hora de empezar. */
+const waiting = (o) => o.status === 'pending' && startAt(o) != null && Date.now() < startAt(o);
+const sortTime = (o) => startAt(o) ?? new Date(o.createdAt).getTime();
+const schedHtml = (o) =>
+  o.scheduledFor
+    ? `<p class="oc-sched${waiting(o) ? ' wait' : ''}">⏰ Programado: <b>${o.deliveryMode === 'delivery' ? 'entregar' : 'listo'} a las ${hm(o.scheduledFor)}</b>${
+        o.status === 'pending' ? ` · ${waiting(o) ? `empezar a las ${hm(startAt(o))}` : '¡ya es hora de empezar!'}` : ''
+      }</p>`
+    : '';
+
 let deps = null; // { api, toast, confirmBox }
 let state = { date: today(), data: null, version: '', lastId: null, kind: 'all', q: '', fresh: new Set(), links: new Map() };
 let timer = null;
@@ -104,6 +118,9 @@ async function fetchOrders({ force = false } = {}) {
     }
     state.lastId = r.lastId;
     render();
+    // Programados que ya estaban pasados al abrir el panel: se marcan sin sonar (ya se ven en rojo/aviso)
+    if (prevLast == null) for (const o of r.orders) if (o.scheduledFor && !waiting(o)) reminded.add(o.id);
+    remindScheduled();
   } catch (err) {
     $('#ord-live')?.classList.add('off');
     if (err.message !== 'sesión') console.warn('Pedidos:', err.message);
@@ -209,6 +226,7 @@ function printTicket(o) {
     <h1>POKE PAL · ${esc(o.number)}</h1>
     <p class="big">${esc(o.name)}</p>
     <p>${o.deliveryMode === 'delivery' ? 'DELIVERY' : 'RECOJO'} · ${esc(o.location)}</p>
+    ${o.scheduledFor ? `<p class="note">PROGRAMADO: ${o.deliveryMode === 'delivery' ? 'ENTREGAR' : 'LISTO'} A LAS ${esc(hm(o.scheduledFor))}</p>` : ''}
     <p>${esc(new Date(o.createdAt).toLocaleString('es-PE'))} · ${dishes.length} plato${dishes.length === 1 ? '' : 's'}</p>
     ${dishes.map((d) => block(`${d.title}${d.sub ? ` · ${d.sub}` : ''}`, d.items) + (d.note ? `<p class="note">NOTA: ${esc(d.note)}</p>` : '')).join('')}
     ${loose.length ? block('Para la mesa', loose) : ''}
@@ -257,15 +275,16 @@ function courierHtml(o) {
 
 function cardHtml(o) {
   const col = COLUMNS.find((c) => c.status === o.status);
-  const late = o.status === 'pending' && isToday() && minutesAgo(o.createdAt) >= LATE_MIN;
+  const late = o.status === 'pending' && isToday() && (o.scheduledFor ? Date.now() >= startAt(o) + 5 * 60_000 : minutesAgo(o.createdAt) >= LATE_MIN);
   const back = BACK[o.status];
   const closed = o.status === 'delivered' || o.status === 'cancelled';
-  return `<article class="oc${state.fresh.has(o.id) ? ' fresh' : ''}${late ? ' late' : ''}${o.status === 'cancelled' ? ' cancelled' : ''}" data-id="${o.id}" data-status="${o.status}">
+  return `<article class="oc${state.fresh.has(o.id) ? ' fresh' : ''}${late ? ' late' : ''}${waiting(o) ? ' waiting' : ''}${o.status === 'cancelled' ? ' cancelled' : ''}" data-id="${o.id}" data-status="${o.status}">
       <header class="oc-head">
         <span class="oc-num">#${esc(o.number)}</span>
         <span class="oc-kind k-${esc(o.kind)}">${isMulti(o) ? `${dishesOf(o).dishes.length} plato${dishesOf(o).dishes.length === 1 ? '' : 's'}` : o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span>
         <span class="oc-ago" data-ts="${esc(o.createdAt)}" title="${esc(new Date(o.createdAt).toLocaleString('es-PE'))}">${agoText(o.createdAt)}</span>
       </header>
+      ${schedHtml(o)}
       <div class="oc-who">
         <p class="oc-name">${esc(o.name)}${o.username ? ` <small>@${esc(o.username)}</small>` : ''}</p>
         <p class="oc-contact">
@@ -313,7 +332,8 @@ function render() {
 
   const list = visibleOrders();
   $('#ord-board').innerHTML = COLUMNS.map((c) => {
-    const items = list.filter((o) => o.status === c.status).sort((a, b) => a.id - b.id); // el más antiguo primero
+    // El más antiguo primero; los programados, por la hora en que hay que empezarlos
+    const items = list.filter((o) => o.status === c.status).sort((a, b) => sortTime(a) - sortTime(b) || a.id - b.id);
     return `<section class="col col-${c.status}" aria-label="${c.title}">
         <header class="col-head"><h3>${c.title}</h3><span class="col-n">${items.length}</span><small>${c.hint}</small></header>
         <div class="col-body">${items.length ? items.map(cardHtml).join('') : `<p class="col-empty">${c.status === 'pending' ? 'Sin pedidos nuevos' : 'Nada por aquí'}</p>`}</div>
@@ -337,6 +357,18 @@ function render() {
 function updateClock() {
   document.querySelectorAll('.oc-ago[data-ts]').forEach((el) => (el.textContent = agoText(el.dataset.ts)));
   if (isToday()) render(); // los atrasados cambian de color
+  remindScheduled();
+}
+/** Avisa (con sonido) cuando llega la hora de empezar un pedido programado. */
+const reminded = new Set();
+function remindScheduled() {
+  if (!isToday() || !state.data) return;
+  for (const o of state.data.orders || []) {
+    if (o.status !== 'pending' || !o.scheduledFor || waiting(o) || reminded.has(o.id)) continue;
+    reminded.add(o.id);
+    chime();
+    deps.toast(`⏰ Hora de preparar #${o.number}: ${o.deliveryMode === 'delivery' ? 'se entrega' : 'lo recogen'} a las ${hm(o.scheduledFor)}.`);
+  }
 }
 
 // ------------------------------------------------------------

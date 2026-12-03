@@ -11,7 +11,8 @@ import { courierRouter, newToken, trackRouter } from './tracking.js';
 import { adminRouter, UPLOADS_DIR } from './admin.js';
 import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
 import { applyCoupon, getSettings, storeRouter } from './store.js';
-import { storeStatus } from './storeRules.js';
+import { checkSchedule, storeStatus } from './storeRules.js';
+import { cleanCart } from './repeatRules.js';
 import { publicCombos } from './comboRules.js';
 
 const app = express();
@@ -113,10 +114,17 @@ app.use('/api/orders', trackRouter);
 app.use('/api/courier', courierRouter);
 
 app.post('/api/orders', async (req, res) => {
-  // Fuera de horario o con la tienda en pausa no se reciben pedidos
+  // Fuera de horario o con la tienda en pausa no se reciben pedidos (salvo uno programado para cuando abramos)
+  let scheduledFor = null;
   try {
-    const st = storeStatus(await getSettings());
-    if (!st.open) return res.status(409).json({ error: st.message, closed: true });
+    const settings = await getSettings();
+    const st = storeStatus(settings);
+    if (req.body?.scheduledFor) {
+      if (st.reason === 'paused') return res.status(409).json({ error: st.message, closed: true });
+      const sc = checkSchedule(settings, req.body.scheduledFor);
+      if (!sc.ok) return res.status(400).json({ error: sc.error, schedule: true });
+      scheduledFor = sc.at;
+    } else if (!st.open) return res.status(409).json({ error: st.message, closed: true });
   } catch (err) {
     console.error('Error leyendo el horario:', err.message);
   }
@@ -152,6 +160,9 @@ app.post('/api/orders', async (req, res) => {
     console.error('Error leyendo la sesión del cliente:', err.message);
   }
   result.order.customerId = customer?.id || null;
+  result.order.scheduledFor = scheduledFor;
+  // Copia de cómo lo armó, para el botón "Pedir de nuevo"
+  if (req.body.kind === 'pedido') result.order.cart = cleanCart(req.body.cart);
   // Código privado para seguir el pedido (sirve aunque el cliente no tenga cuenta); se guarda solo su hash
   const { token: trackToken, hash } = newToken();
   result.order.trackHash = hash;
@@ -181,6 +192,7 @@ app.post('/api/orders', async (req, res) => {
     tipPct: result.order.tipPct,
     discount: result.order.discount,
     paymentMethod: result.order.paymentMethod,
+    scheduledFor,
   });
 });
 

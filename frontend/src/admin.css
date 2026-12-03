@@ -656,3 +656,8 @@ li.out .sa-left { color: var(--coral-d); font-weight: 700; }
   .cb-btns { grid-column: 1 / -1; justify-content: flex-start; }
   .sa-th { margin-left: 0; }
 }
+
+/* Pedidos programados */
+.oc-sched { margin: 0 0 0.5rem; padding: 0.35rem 0.6rem; border-radius: 10px; background: var(--coral-l); color: var(--ink); font-size: 0.88rem; }
+.oc-sched.wait { background: var(--teal-l); }
+.oc.waiting { border-style: dashed; opacity: 0.88; }

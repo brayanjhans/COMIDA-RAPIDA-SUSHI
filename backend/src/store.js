@@ -12,6 +12,7 @@ import {
   normalizeCoupon,
   normalizeHours,
   PAYMENT_METHODS,
+  scheduleSlots,
   storeStatus,
 } from './storeRules.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -82,6 +83,8 @@ export async function publicStore() {
   return {
     ...storeStatus(s),
     hours: s.hours,
+    // Horas de hoy para programar el pedido (sirve también si ahora está cerrado y abre más tarde)
+    slots: scheduleSlots(s),
     payments: s.payments.filter((p) => PAYMENT_METHODS[p]).map((id) => ({ id, label: PAYMENT_METHODS[id] })),
     yape: s.yapeNumber ? { number: s.yapeNumber, name: s.yapeName || '' } : null,
     whatsapp: s.whatsapp || '',

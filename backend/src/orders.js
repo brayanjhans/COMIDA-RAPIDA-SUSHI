@@ -124,7 +124,7 @@ export function validateOrder(body) {
 export const MAX_SAME_CREMA = 2;
 
 /** Revisa que queden porciones suficientes (stockLeft null = sin límite). */
-function checkStock(portions, extras, index) {
+export function checkStock(portions, extras, index) {
   const want = new Map();
   for (const p of portions) want.set(p.itemId, (want.get(p.itemId) || 0) + 1);
   for (const [id, qty] of Object.entries(extras)) want.set(id, (want.get(id) || 0) + qty);
@@ -227,7 +227,7 @@ function decoItems(type, list) {
 }
 
 /** Valida un plato del Bufé y devuelve sus líneas (sin datos del cliente). */
-function bufeDish(d, index, combos = []) {
+export function bufeDish(d, index, combos = []) {
   const plate = index.plates.get(d.plateId);
   if (!plate) return { ok: false, error: 'Elige un plato.' };
   const portions = Array.isArray(d.portions) ? d.portions : [];
@@ -279,7 +279,7 @@ function bufeDish(d, index, combos = []) {
 }
 
 /** Valida un bowl Nikkei y devuelve sus líneas. */
-function nikkeiDish(d) {
+export function nikkeiDish(d) {
   if (d.hasRice !== true) return { ok: false, error: 'Cada bowl necesita su base de arroz.' };
   const piles = Array.isArray(d.piles) ? d.piles : [];
   if (piles.length > MAX_PILES) return { ok: false, error: 'Demasiados toppings en un bowl.' };

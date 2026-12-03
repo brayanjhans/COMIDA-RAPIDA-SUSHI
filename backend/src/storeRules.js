@@ -153,3 +153,40 @@ export function normalizeRating(body) {
   const comment = typeof body.comment === 'string' ? body.comment.trim().replace(/\s+/g, ' ').slice(0, 300) : '';
   return { ok: true, value: { stars, comment: comment || null } };
 }
+
+// ------------------------------------------------------------
+// Pedidos programados ("recógelo a la 1:30 p. m.")
+// ------------------------------------------------------------
+export const SCHEDULE_LEAD_MIN = 45; // lo más pronto que se puede programar (antes de eso, mejor "lo antes posible")
+export const SCHEDULE_STEP_MIN = 15;
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/** Fecha de hoy en Lima (YYYY-MM-DD). */
+function limaDate(now) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/**
+ * Horas de hoy a las que se puede programar un pedido (cada 15 min, desde 45 min más tarde, mientras el local atiende).
+ * Con la tienda en pausa no se programa nada. → ['13:30', '13:45', …]
+ */
+export function scheduleSlots(settings, now = new Date()) {
+  if (settings.paused) return [];
+  const hours = settings.hours || DEFAULT_HOURS;
+  const { day, minutes } = limaClock(now);
+  const first = Math.ceil((minutes + SCHEDULE_LEAD_MIN) / SCHEDULE_STEP_MIN) * SCHEDULE_STEP_MIN;
+  const out = [];
+  for (let m = first; m < 24 * 60; m += SCHEDULE_STEP_MIN) {
+    // El local tiene que seguir abierto un rato después (no se programa justo a la hora de cerrar)
+    if (openAt(hours, day, m) && openAt(hours, day, Math.min(m + 10, 24 * 60 - 1))) out.push(hhmm(m));
+  }
+  return out;
+}
+
+/** Revisa la hora que eligió el cliente. → { ok, at: Date, label } o { ok: false, error } */
+export function checkSchedule(settings, value, now = new Date()) {
+  const v = String(value || '');
+  if (!HHMM.test(v)) return { ok: false, error: 'Elige una hora válida para tu pedido.' };
+  if (!scheduleSlots(settings, now).includes(v)) return { ok: false, error: 'Esa hora ya no está disponible. Elige otra.', schedule: true };
+  return { ok: true, at: new Date(`${limaDate(now)}T${v}:00-05:00`), label: v };
+}

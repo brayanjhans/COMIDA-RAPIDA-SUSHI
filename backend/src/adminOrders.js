@@ -40,7 +40,7 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
             o.customer_phone AS phone, o.delivery_mode AS deliveryMode, o.location, o.address_ref AS addressRef,
             o.dest_lat AS destLat, o.dest_lng AS destLng, o.courier_at AS courierAt, o.subtotal,
             o.delivery_fee AS deliveryFee, o.tip_amount AS tip, o.payment_method AS paymentMethod, o.coupon_code AS couponCode,
-            o.discount, o.rating, o.rating_comment AS ratingComment, o.ready_dishes AS readyDishes, o.total, o.created_at AS createdAt,
+            o.discount, o.rating, o.rating_comment AS ratingComment, o.ready_dishes AS readyDishes, o.total, o.scheduled_for AS scheduledFor, o.created_at AS createdAt,
             o.updated_at AS updatedAt, c.username
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
       WHERE o.created_at >= ? AND o.created_at < ?

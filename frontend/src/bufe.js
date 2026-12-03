@@ -1062,6 +1062,7 @@ function draftDish() {
       cremas: state.cremas.map(({ id, nx, ny }) => ({ id, nx, ny })),
       deco: deco.get(),
       comboId: state.comboId || undefined,
+      comboExtras: combo?.extras.length ? combo.extras : undefined, // para no ofrecer otra bebida si el menú ya la trae
     },
     sub: combo ? combo.name : plate ? plate.name : 'Plato',
     lines,
@@ -1876,6 +1877,7 @@ const checkout = initCheckout({
   anotherLabel: 'Servirme otro plato',
   subtotal: () => pedido.subtotal(),
   payload: () => pedido.payload(), // todos los platos y bowls de tu pedido en una sola lista
+  beforeOpen: (go) => pedido.beforePay(go),
   onOpenChange: syncBodyState,
   onPlaced: () => {
     // Todo se pidió: la caja y la lista quedan vacías para el siguiente pedido

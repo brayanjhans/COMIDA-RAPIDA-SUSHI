@@ -166,11 +166,12 @@ accountsRouter.get(
     const c = await customerFromRequest(req);
     if (!c) return res.status(401).json({ error: 'Inicia sesión otra vez.' });
     const [orders] = await pool.execute(
-      `SELECT order_number AS number, order_kind AS kind, total, status, delivery_mode AS deliveryMode, created_at AS createdAt
+      `SELECT order_number AS number, order_kind AS kind, total, status, delivery_mode AS deliveryMode, created_at AS createdAt,
+              scheduled_for AS scheduledFor, cart_json IS NOT NULL AS canRepeat
          FROM orders WHERE customer_id = ? ORDER BY id DESC LIMIT 10`,
       [c.id],
     );
-    res.json({ user: publicUser(c), orders: orders.map((o) => ({ ...o, total: Number(o.total) })) });
+    res.json({ user: publicUser(c), orders: orders.map((o) => ({ ...o, total: Number(o.total), canRepeat: Boolean(o.canRepeat) })) });
   }),
 );
 

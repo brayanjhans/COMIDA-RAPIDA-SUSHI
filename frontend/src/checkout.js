@@ -30,7 +30,7 @@ export function initCheckout(opts) {
   const $ = (s) => card.querySelector(s);
   const $$ = (s) => [...card.querySelectorAll(s)];
 
-  const st = { open: false, confirmed: false, step: 0, store: null, pay: 'cash', tip: 0, coupon: null, sending: false };
+  const st = { open: false, confirmed: false, step: 0, store: null, pay: 'cash', tip: 0, coupon: null, sending: false, when: 'now', slot: '' };
   let tracker = null;
   const addressPicker = initAddressPicker($('#co-delivery-field'));
 
@@ -52,7 +52,7 @@ export function initCheckout(opts) {
     $('#co-pickup-field').hidden = delivery;
     $('#co-delivery-field').hidden = !delivery;
     if (delivery) addressPicker.show();
-    paintTotals();
+    paintWhen();
   }
   $$('.co-mode-card').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
@@ -74,9 +74,53 @@ export function initCheckout(opts) {
       b.addEventListener('click', () => {
         st.store = b.dataset.id;
         $$('.co-store').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+        paintWhen();
       }),
     );
   }
+
+  // ------------------------------------------------------------
+  // ¿Para cuándo? Lo antes posible o programado para una hora de hoy
+  // ------------------------------------------------------------
+  const slotLabel = (v) => new Date(`2000-01-01T${v}:00`).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+  const scheduled = () => st.when === 'later' && Boolean(st.slot);
+  const onlyLater = () => {
+    const s = getStore();
+    return Boolean(s && !s.open && s.reason === 'closed' && s.slots?.length);
+  };
+  function paintWhen() {
+    const s = getStore();
+    const slots = s?.slots || [];
+    if (!slots.includes(st.slot)) st.slot = slots[0] || '';
+    if (onlyLater()) st.when = 'later';
+    if (!slots.length) st.when = 'now';
+    const box = $('#co-when');
+    box.hidden = !slots.length;
+    const delivery = mode() === 'delivery';
+    const prep = (s?.stores || []).find((x) => x.id === st.store)?.prepMinutes || 15;
+    $('#co-when-now').textContent = onlyLater() ? 'Ahora estamos cerrados' : delivery ? 'Sale apenas esté listo' : `Listo en ~${prep} min`;
+    $$('.co-when-opt').forEach((b) => {
+      b.setAttribute('aria-checked', String(b.dataset.when === st.when));
+      if (b.dataset.when === 'now') b.disabled = onlyLater();
+    });
+    const sel = $('#co-slot');
+    sel.hidden = st.when !== 'later';
+    $('#co-slot-lbl').hidden = sel.hidden;
+    $('#co-slot-lbl').textContent = delivery ? '¿A qué hora te lo llevamos?' : '¿A qué hora lo recoges?';
+    sel.innerHTML = slots.map((v) => `<option value="${v}" ${v === st.slot ? 'selected' : ''}>${delivery ? 'Llega a las' : 'Listo a las'} ${slotLabel(v)}</option>`).join('');
+    paintTotals();
+  }
+  $$('.co-when-opt').forEach((b) =>
+    b.addEventListener('click', () => {
+      st.when = b.dataset.when;
+      paintWhen();
+      if (st.when === 'later') $('#co-slot').focus();
+    }),
+  );
+  $('#co-slot').addEventListener('change', (e) => {
+    st.slot = e.target.value;
+    paintTotals();
+  });
 
   // ------------------------------------------------------------
   // Pago
@@ -199,6 +243,7 @@ export function initCheckout(opts) {
     const t = totals();
     $('#co-total').textContent = soles(t.total);
     const lines = [
+      scheduled() ? ['⏰ Programado', `${mode() === 'delivery' ? 'llega' : 'listo'} a las ${slotLabel(st.slot)}`, 'when'] : null,
       ['Pedido', soles(t.sub)],
       t.fee ? ['Delivery', soles(t.fee)] : null,
       t.tip ? [`Propina ${st.tip}%`, soles(t.tip)] : null,
@@ -207,7 +252,7 @@ export function initCheckout(opts) {
       .filter(Boolean)
       .map(([a, b, c]) => `<div class="${c || ''}"><dt>${a}</dt><dd>${b}</dd></div>`);
     // Con una sola línea el total ya lo dice todo
-    $('#co-lines').innerHTML = lines.length > 1 ? lines.join('') : '';
+    $('#co-lines').innerHTML = lines.length > 1 || scheduled() ? lines.join('') : '';
   }
   const syncTotals = async () => {
     await refreshCouponDiscount();
@@ -220,10 +265,17 @@ export function initCheckout(opts) {
   function paintStoreState() {
     const s = getStore();
     const closed = s && !s.open;
+    const later = onlyLater();
     $('#co-closed').hidden = !closed;
-    if (closed) $('#co-closed').innerHTML = `<strong>${s.reason === 'paused' ? 'Pausamos los pedidos' : 'Estamos cerrados'}</strong><span>${esc(s.message)}</span>`;
-    $('#co-next').disabled = Boolean(closed);
+    if (closed) {
+      $('#co-closed').innerHTML = `<strong>${s.reason === 'paused' ? 'Pausamos los pedidos' : 'Estamos cerrados'}</strong><span>${esc(s.message)}${
+        later ? ` Puedes programar tu pedido para hoy desde las ${slotLabel(s.slots[0])}.` : ''
+      }</span>`;
+      $('#co-closed').classList.toggle('soft', later);
+    }
+    $('#co-next').disabled = Boolean(closed) && !later;
     paintStores();
+    paintWhen();
     paintPayments();
     paintTotals();
   }
@@ -259,6 +311,7 @@ export function initCheckout(opts) {
         const a = addressPicker.read();
         if (!a.ok) return fail(a.error, a.focus);
       } else if (!st.store) return fail('Elige un local.');
+      if (st.when === 'later' && !st.slot) return fail('Elige la hora de tu pedido.', $('#co-slot'));
     }
     if (n === 1) {
       if (!$('#co-name').value.trim()) return fail('Escribe tu nombre.', $('#co-name'));
@@ -306,7 +359,7 @@ export function initCheckout(opts) {
   async function placeOrder() {
     if (st.sending) return;
     const s = getStore();
-    if (s && !s.open) return fail(s.message);
+    if (s && !s.open && !(onlyLater() && scheduled())) return fail(s.message);
     let place = { location: st.store };
     if (mode() === 'delivery') {
       const a = addressPicker.read();
@@ -334,12 +387,14 @@ export function initCheckout(opts) {
           tipPct: st.tip,
           paymentMethod: st.pay,
           couponCode: st.coupon?.code || undefined,
+          scheduledFor: scheduled() ? st.slot : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         opts.onError?.(data);
-        if (data.closed) refreshStoreSoon();
+        if (data.closed || data.schedule) refreshStoreSoon();
+        if (data.schedule) goStep(0);
         if (data.coupon) {
           st.coupon = null;
           paintCoupon();
@@ -362,7 +417,8 @@ export function initCheckout(opts) {
     st.confirmed = true;
     card.classList.add('confirmed');
     $('.order-num').textContent = `Pedido #${order.orderNumber}`;
-    const modeText = order.deliveryMode === 'delivery' ? 'Lo enviamos a' : 'Listo para recoger en';
+    const at = order.scheduledFor ? new Date(order.scheduledFor).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' }) : '';
+    const modeText = order.deliveryMode === 'delivery' ? (at ? `⏰ Programado: llega a las ${at} a` : 'Lo enviamos a') : at ? `⏰ Programado: listo a las ${at} en` : 'Listo para recoger en';
     const where = order.deliveryMode === 'delivery' ? order.location : (s?.stores || []).find((x) => x.id === order.location)?.name || order.location;
     const notes = [order.tipPct > 0 ? `incluye ${order.tipPct}% de propina` : '', order.discount > 0 ? `ahorraste ${soles(order.discount)}` : '']
       .filter(Boolean)
@@ -383,10 +439,18 @@ export function initCheckout(opts) {
   // ------------------------------------------------------------
   // Abrir, cerrar y reiniciar
   // ------------------------------------------------------------
+  // Antes de abrir, la página puede ofrecer algo (ej. "¿Le agregas una chicha?")
   function open() {
+    if (st.open) return;
+    if (opts.beforeOpen) return opts.beforeOpen(reallyOpen);
+    reallyOpen();
+  }
+  function reallyOpen() {
     st.open = true;
     st.confirmed = false;
     st.tip = 0;
+    st.when = 'now';
+    refreshStoreSoon(); // horas para programar al día
     $$('.tip-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.tip) === 0));
     card.classList.remove('confirmed');
     fillFromAccount();
@@ -451,6 +515,15 @@ function template({ heading = 'Comida rica,<br />en camino.', anotherLabel = 'Pe
         <div class="co-modes" role="radiogroup" aria-label="Cómo recibes tu pedido">
           <button type="button" role="radio" class="co-mode-card" data-mode="pickup"><span class="co-mode-ico" aria-hidden="true">🛍️</span><strong>Recojo</strong><small>Sin costo extra</small></button>
           <button type="button" role="radio" class="co-mode-card" data-mode="delivery"><span class="co-mode-ico" aria-hidden="true">🛵</span><strong>Delivery</strong><small>Te lo llevamos</small></button>
+        </div>
+        <div class="co-field co-when" id="co-when" hidden>
+          <span class="co-label">¿Para cuándo?</span>
+          <div class="co-when-seg" role="radiogroup" aria-label="Para cuándo es tu pedido">
+            <button type="button" role="radio" class="co-when-opt" data-when="now" aria-checked="true"><strong>⚡ Lo antes posible</strong><small id="co-when-now"></small></button>
+            <button type="button" role="radio" class="co-when-opt" data-when="later" aria-checked="false"><strong>⏰ Programar</strong><small>Elige la hora (hoy)</small></button>
+          </div>
+          <label for="co-slot" id="co-slot-lbl" class="co-slot-lbl" hidden></label>
+          <select id="co-slot" class="co-slot" hidden></select>
         </div>
         <div class="co-field" id="co-pickup-field">
           <span class="co-label">¿En qué local lo recoges?</span>
