@@ -52,7 +52,13 @@ function write() {
   }
   paintPill();
   if (panel?.classList.contains('show')) paintPanel();
+  // Había algo agotado: al cambiar el pedido se vuelve a revisar (con la carta en memoria)
+  if (short.size) {
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(() => checkStock({ quiet: true }), 300);
+  }
 }
+let recheckTimer = 0;
 // Otra pestaña cambió el pedido: se toma su lista y lo suelto, pero esta pestaña conserva su plato en la caja
 window.addEventListener('storage', (e) => {
   if (e.key !== KEY || e.newValue === lastSaved) return;
@@ -409,19 +415,76 @@ const SUGGEST_KEY = 'pp_sugerido';
 const DRINK_CAT = /^(bebidas|gaseosas|refrescos|jugos)$/;
 const DESSERT_CAT = /^postres?$/;
 let menuCache = null;
-async function extrasMenu() {
-  if (menuCache && Date.now() - menuCache.at < 60_000) return menuCache.cats;
+/** Carta con el stock de ahora (máx. 1,5 s; se guarda un rato). */
+async function menuNow(maxAge = 60_000) {
+  if (menuCache && Date.now() - menuCache.at < maxAge) return menuCache.cats;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 1500);
   try {
-    const r = await fetch('/api/menu', { signal: ctrl.signal });
+    const r = await fetch('/api/menu', { signal: ctrl.signal, cache: 'no-store' });
     const m = await r.json();
-    menuCache = { at: Date.now(), cats: m.categories.filter((c) => c.kind === 'extra') };
+    menuCache = { at: Date.now(), cats: m.categories };
     return menuCache.cats;
   } finally {
     clearTimeout(t);
   }
 }
+const extrasMenu = async () => (await menuNow()).filter((c) => c.kind === 'extra');
+
+// ------------------------------------------------------------
+// ¿Se acabó algo de tu pedido mientras lo armabas? (otro cliente se llevó lo último)
+// ------------------------------------------------------------
+let short = new Map(); // itemId -> { name, left }
+/** Cuánto de cada producto del Bufé lleva el pedido (platos, lo que trae el menú y lo suelto). */
+function needs() {
+  const need = new Map();
+  const add = (id, n = 1) => need.set(id, (need.get(id) || 0) + n);
+  const cur = currentDraft();
+  const list = [...data.dishes, ...(cur && !cur.empty ? [{ type: page, data: cur.data }] : [])];
+  for (const d of list) {
+    if (d.type !== 'bufe') continue;
+    (d.data.portions || []).forEach((p) => add(p.itemId));
+    (d.data.comboExtras || []).forEach((id) => add(id));
+  }
+  for (const v of Object.values(data.loose)) if (v.src === 'bufe' && v.qty > 0) add(v.id, v.qty);
+  return need;
+}
+const shortText = (it) => (it.left > 0 ? `solo quedan ${it.left} de ${it.name}` : `se acabó ${it.name}`);
+/** Revisa el stock; si algo nuevo se acabó, avisa. Devuelve la lista de lo que falta. */
+export async function checkStock({ fresh = false, quiet = false } = {}) {
+  if (isEmpty()) {
+    short = new Map();
+    return [];
+  }
+  let cats;
+  try {
+    cats = await menuNow(fresh ? 0 : 20_000);
+  } catch {
+    return [...short.values()]; // sin conexión: lo de la última vez
+  }
+  const items = new Map(cats.flatMap((c) => c.items.map((it) => [it.id, it])));
+  const next = new Map();
+  for (const [id, n] of needs()) {
+    const it = items.get(id);
+    if (!it) next.set(id, { id, name: id, left: 0 });
+    else if (it.stockLeft != null && it.stockLeft < n) next.set(id, { id, name: it.name, left: it.stockLeft });
+  }
+  const added = [...next.keys()].filter((id) => !short.has(id));
+  const changed = added.length || next.size !== short.size;
+  short = next;
+  if (changed && panel?.classList.contains('show')) paintPanel();
+  if (added.length && !quiet) {
+    const first = next.get(added[0]);
+    ask(`😕 Mientras armabas tu pedido, ${esc(shortText(first))}${added.length > 1 ? ` (y ${added.length - 1} más)` : ''}. Cámbialo o quítalo para poder pagar.`, [
+      { label: 'Ver mi pedido', run: () => openPanel() },
+      { label: 'Entendido', run: () => {} },
+    ]);
+  }
+  return [...next.values()];
+}
+const shortIn = (d) => (d.type === 'bufe' ? [...new Set([...(d.data.portions || []).map((p) => p.itemId), ...(d.data.comboExtras || [])])].filter((id) => short.has(id)).map((id) => short.get(id)) : []);
+setInterval(() => !document.hidden && !isEmpty() && checkStock(), 30_000);
+document.addEventListener('visibilitychange', () => !document.hidden && !isEmpty() && checkStock());
 function pickSuggestion(cats) {
   const ofCat = (re) => cats.filter((c) => re.test(c.id) || re.test(c.name.toLowerCase())).flatMap((c) => c.items);
   const drinks = ofCat(DRINK_CAT);
@@ -442,6 +505,15 @@ function pickSuggestion(cats) {
 }
 /** La escena llama a esto antes de abrir el pago: si falta bebida o postre, lo ofrece una vez. */
 export async function beforePay(go) {
+  // Primero: que no falte nada (mejor saberlo ahora que al final del pago)
+  const missing = await checkStock({ fresh: true, quiet: true });
+  if (missing.length) {
+    ask(`😕 Antes de pagar: ${missing.map((m) => esc(shortText(m))).join(', ')}. Cámbialo o quítalo de tu pedido.`, [
+      { label: 'Ver mi pedido', run: () => openPanel() },
+      { label: 'Entendido', run: () => {} },
+    ]);
+    return;
+  }
   if (sessionStorage.getItem(SUGGEST_KEY) || isEmpty()) return go();
   let sug = null;
   try {
@@ -505,6 +577,7 @@ function paintPanel() {
   const row = (d, i) => `<li class="pd-dish" data-uid="${d.uid}">
       <span class="pd-ico" aria-hidden="true">${d.type === 'bufe' ? '🍛' : '🥗'}</span>
       <div class="pd-txt"><strong>${esc(d.title)} <small>· ${esc(d.sub)}</small></strong><span>${esc(d.lines.filter((l) => !l.startsWith(NOTE_MARK)).join(' · '))}</span>
+      ${shortIn(d).length ? `<em class="pd-short">⚠️ ${esc(shortIn(d).map(shortText).join(', '))}: edítalo o quítalo</em>` : ''}
       ${noteBlock(String(d.uid), d.data.note, d.type)}</div>
       <span class="pd-price">${soles(d.price)}</span>
       <div class="pd-acts"><button type="button" data-edit="${d.uid}">Editar</button>${noteBtn(String(d.uid), d.data.note)}<button type="button" class="del" data-del="${d.uid}" aria-label="Quitar ${esc(d.title)}">Quitar</button></div>
@@ -514,7 +587,9 @@ function paintPanel() {
       ? `<li class="pd-dish now">
       <span class="pd-ico" aria-hidden="true">${page === 'bufe' ? '🍛' : '🥗'}</span>
       <div class="pd-txt"><strong>${esc(draftTitle())} <small>· ${esc(cur.sub)} · en la caja ahora</small></strong><span>${esc(cur.lines.filter((l) => !l.startsWith(NOTE_MARK)).join(' · ') || cur.sub)}</span>
-      ${cur.valid ? '' : `<em>${esc(cur.why || '')}</em>`}${noteBlock('now', data.notes[page], page)}</div>
+      ${cur.valid ? '' : `<em>${esc(cur.why || '')}</em>`}${
+        shortIn({ type: page, data: cur.data }).length ? `<em class="pd-short">⚠️ ${esc(shortIn({ type: page, data: cur.data }).map(shortText).join(', '))}: cámbialo en la caja</em>` : ''
+      }${noteBlock('now', data.notes[page], page)}</div>
       <span class="pd-price">${soles(cur.price)}</span>
       <div class="pd-acts"><button type="button" data-close-dish ${cur.valid ? '' : 'disabled'}>Listo, guardar</button>${noteBtn('now', data.notes[page])}</div>
     </li>`
@@ -522,7 +597,9 @@ function paintPanel() {
   const looseHtml = loose.length
     ? `<h3>Para la mesa</h3><ul class="pd-loose">${loose
         .map(
-          (v) => `<li data-k="${esc(`${v.src}:${v.kind}:${v.id}`)}"><span>${esc(v.name)}</span>
+          (v) => `<li data-k="${esc(`${v.src}:${v.kind}:${v.id}`)}" class="${v.src === 'bufe' && short.has(v.id) ? 'short' : ''}"><span>${esc(v.name)}${
+            v.src === 'bufe' && short.has(v.id) ? `<em class="pd-short">⚠️ ${esc(shortText(short.get(v.id)))}</em>` : ''
+          }</span>
           <div class="pd-qty"><button type="button" data-q="-1" aria-label="Quitar uno de ${esc(v.name)}">−</button><b>${v.qty}</b><button type="button" data-q="1" aria-label="Agregar otro ${esc(v.name)}">+</button></div>
           <span class="pd-price">${soles(v.qty * v.price)}</span></li>`,
         )

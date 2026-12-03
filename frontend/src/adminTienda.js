@@ -548,11 +548,20 @@ function paintCombos() {
   list.innerHTML = combos
     .map((c, i) => {
       const save = c.regular != null && c.regular > c.price ? c.regular - c.price : 0;
-      const state = c.broken ? '<span class="pill warn">Revisar: algo ya no está en la carta</span>' : !c.active ? '<span class="pill">Oculto</span>' : c.soldOut ? '<span class="pill warn">Agotado hoy</span>' : '<span class="pill ok">En la carta</span>';
+      const state = c.broken
+        ? '<span class="pill warn">Revisar: algo ya no está en la carta</span>'
+        : !c.active
+          ? '<span class="pill">Oculto</span>'
+          : c.today === false
+            ? '<span class="pill">Hoy no sale</span>'
+            : c.soldOut
+              ? '<span class="pill warn">Agotado hoy</span>'
+              : '<span class="pill ok">En la carta hoy</span>';
       return `<article class="cb-row${c.active ? '' : ' off'}" data-i="${i}">
         <div class="cb-main">
           <strong>${esc(c.name)}</strong> ${state}
           <p>${esc(c.portions.map(nameOf).join(', '))}${c.extras.length ? ` <b>+</b> ${esc(c.extras.map(nameOf).join(', '))}` : ''} <span class="muted">· ${esc(plateOf(c.plateId)?.name || 'plato')}</span></p>
+          <p class="cb-when">📅 ${esc(daysText(c.days))}</p>
         </div>
         <div class="cb-price"><strong>${soles(c.price)}</strong>${save ? `<small>antes ${soles(c.regular)}</small>` : ''}</div>
         <div class="cb-btns">
@@ -565,7 +574,9 @@ function paintCombos() {
     .join('');
 }
 
-const rawCombo = (c) => ({ id: c.id, name: c.name, desc: c.desc || '', price: c.price, plateId: c.plateId, portions: c.portions, extras: c.extras, active: c.active });
+const rawCombo = (c) => ({ id: c.id, name: c.name, desc: c.desc || '', price: c.price, plateId: c.plateId, portions: c.portions, extras: c.extras, active: c.active, days: c.days || [] });
+// Lunes primero (como en el horario)
+const daysText = (days) => (!days?.length ? 'Todos los días' : DAYS.filter(([k]) => days.includes(k)).map(([, n]) => n.slice(0, 3)).join(', '));
 async function saveCombos(next, okMsg) {
   try {
     const r = await ctx.api('/store/combos', { method: 'PUT', body: { combos: next.map(rawCombo) } });
@@ -590,6 +601,10 @@ function openComboForm(i) {
   $('#cb-plate').value = c?.plateId || (plates.find((p) => p.zones.length === 3) || plates[0]).id;
   $('#cb-active').checked = c ? c.active : true;
   pick = { portions: [...(c?.portions || [])], extras: [...(c?.extras || [])] };
+  const on = c?.days?.length ? c.days : DAYS.map(([k]) => k);
+  $('#cb-days').innerHTML = DAYS.map(
+    ([k, n]) => `<label class="cb-day"><input type="checkbox" value="${k}" ${on.includes(k) ? 'checked' : ''} /><span>${n.slice(0, 3)}</span></label>`,
+  ).join('');
   paintPick();
   $('#cb-form').hidden = false;
   $('#cb-new').hidden = true;
@@ -677,8 +692,10 @@ function initCombos() {
       portions: pick.portions,
       extras: pick.extras,
       active: $('#cb-active').checked,
+      days: [...document.querySelectorAll('#cb-days input:checked')].map((i) => i.value),
     };
     if (!c.portions.length) return ctx.toast('Elige al menos una porción.', true);
+    if (!c.days.length) return ctx.toast('Elige al menos un día.', true);
     const next = [...combos];
     if (editing >= 0) next[editing] = c;
     else next.push(c);

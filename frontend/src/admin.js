@@ -1,6 +1,6 @@
 // Panel del dueño: secciones, platos, fotos (se recortan solas) y porciones del día.
 import { shortSoles, stockLevel, trayImage } from './bufeLogic.js';
-import { initOrdersUi, startOrders, stopOrders } from './adminOrders.js';
+import { initOrdersUi, showKitchen, startOrders, stopOrders } from './adminOrders.js';
 import { initTiendaUi, refreshStockAlerts, showTiendaView } from './adminTienda.js';
 
 const API = '/api/admin';
@@ -558,11 +558,13 @@ $('#reset-day').addEventListener('click', async () => {
 // ------------------------------------------------------------
 // Vistas: Pedidos / Carta (se recuerda en la dirección: #pedidos o #carta)
 // ------------------------------------------------------------
-const VIEWS = { pedidos: '#view-orders', carta: '#view-menu', reportes: '#view-reports', tienda: '#view-store', cupones: '#view-coupons', clientes: '#view-customers' };
+const VIEWS = { pedidos: '#view-orders', cocina: '#view-kitchen', carta: '#view-menu', reportes: '#view-reports', tienda: '#view-store', cupones: '#view-coupons', clientes: '#view-customers' };
 function setView(view) {
   const v = VIEWS[view] ? view : 'pedidos';
   for (const [k, sel] of Object.entries(VIEWS)) $(sel).hidden = k !== v;
   showTiendaView(v);
+  if (v === 'cocina') showKitchen();
+  document.body.classList.toggle('kitchen-mode', v === 'cocina');
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-current', b.dataset.view === v ? 'page' : 'false'));
   $('#reset-day').hidden = v !== 'carta';
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);

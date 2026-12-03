@@ -44,3 +44,24 @@ test('matchesCombo: mismas porciones en cualquier orden', () => {
   assert.equal(matchesCombo(c, 'p2', ['arroz', 'arroz']), false);
   assert.equal(matchesCombo(c, 'p3', ['arroz', 'lomo']), false);
 });
+
+// ---------------- Menú del día por días de la semana ----------------
+import { comboToday } from '../src/comboRules.js';
+test('Combos por día: solo salen los días elegidos (hora de Lima)', () => {
+  const lunes = new Date('2026-12-07T17:00:00Z'); // lunes 12:00 en Lima
+  const martes = new Date('2026-12-08T17:00:00Z');
+  const c = { days: ['lun', 'mie'] };
+  assert.equal(comboToday(c, lunes), true);
+  assert.equal(comboToday(c, martes), false);
+  assert.equal(comboToday({ days: [] }, martes), true);
+  assert.equal(comboToday({}, martes), true);
+  // Domingo 11 p. m. en Lima ya es lunes en UTC: cuenta como domingo
+  assert.equal(comboToday({ days: ['dom'] }, new Date('2026-12-07T04:00:00Z')), true);
+});
+test('Combos por día: guarda solo días válidos; todos marcados = todos los días', () => {
+  assert.deepEqual(normalizeCombos([{ ...ok, days: ['lun', 'vie', 'lun'] }], index).value[0].days, ['lun', 'vie']);
+  assert.deepEqual(normalizeCombos([{ ...ok, days: ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'] }], index).value[0].days, []);
+  assert.equal(normalizeCombos([{ ...ok, days: ['xyz'] }], index).ok, false);
+  const lunes = new Date('2026-12-07T17:00:00Z');
+  assert.equal(publicCombos([{ ...normalizeCombos([ok], index).value[0], days: ['mar'] }], index, lunes).length, 0);
+});

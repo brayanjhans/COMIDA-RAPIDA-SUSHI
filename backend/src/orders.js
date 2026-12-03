@@ -12,7 +12,7 @@ import {
 } from './menu.js';
 
 import { validateDelivery } from './deliveryRules.js';
-import { matchesCombo } from './comboRules.js';
+import { comboToday, matchesCombo } from './comboRules.js';
 import { PAYMENT_METHODS } from './storeRules.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -254,6 +254,7 @@ export function bufeDish(d, index, combos = []) {
   if (d.comboId != null) {
     combo = combos.find((c) => c.id === d.comboId && c.active);
     if (!combo) return { ok: false, error: 'Ese menú ya no está disponible. Elige otro o arma tu plato.' };
+    if (!comboToday(combo)) return { ok: false, error: `${combo.name} no sale hoy. Elige otro o arma tu plato.` };
     if (!matchesCombo(combo, plate.id, portions.map((p) => p.itemId))) return { ok: false, error: `${combo.name}: el plato no coincide con el menú.` };
   }
   const note = cleanNote(d.note);

@@ -352,6 +352,7 @@ function render() {
   $('#ord-done-n').textContent = `${s.byStatus.delivered} entregados · ${s.byStatus.cancelled} cancelados`;
   $('#ord-done-list').innerHTML = closed.map(cardHtml).join('');
 
+  paintKitchen();
   $('#ord-empty').hidden = s.count > 0;
   const n = s.byStatus.pending;
   const badge = $('#orders-badge');
@@ -390,6 +391,75 @@ async function move(id, to, from) {
     if (err.message !== 'sesión') deps.toast(err.message, true);
   }
   await fetchOrders({ force: true });
+}
+
+// ============================================================
+// Pantalla de cocina: tickets grandes con temporizador, solo lo que hay que preparar
+// ============================================================
+const KT_WARN = 10; // minutos: amarillo
+/** Minutos que lleva esperando (los programados cuentan desde la hora de empezar). */
+const waitMin = (o) => Math.max(0, Math.floor((Date.now() - (startAt(o) ?? new Date(o.createdAt).getTime())) / 60000));
+function kitchenTicket(o) {
+  const m = waitMin(o);
+  const level = m >= LATE_MIN ? 'late' : m >= KT_WARN ? 'warn' : 'ok';
+  const { dishes, loose } = isMulti(o)
+    ? dishesOf(o)
+    : { dishes: [{ num: 1, title: o.kind === 'nikkei' ? 'Bowl' : 'Plato', sub: '', note: '', items: o.items }], loose: [] };
+  const multi = dishes.length > 1;
+  const done = o.readyDishes || [];
+  const left = pendingDishes(o);
+  const preparing = o.status === 'preparing';
+  return `<article class="kt-ticket ${level} s-${o.status}" data-id="${o.id}" data-status="${o.status}">
+    <header>
+      <span class="kt-num">#${esc(o.number.replace(/^PP-/, ''))}</span>
+      <span class="kt-who">${esc(o.name)}<small>${o.deliveryMode === 'delivery' ? '🛵 Delivery' : '🛍️ Recoge'}${o.scheduledFor ? ` · ⏰ ${hm(o.scheduledFor)}` : ''}</small></span>
+      <span class="kt-timer" title="Minutos esperando">${m}<small>min</small></span>
+    </header>
+    <div class="kt-dishes">${dishes
+      .map((d) => {
+        const ok = done.includes(d.num);
+        return `<section class="kt-dish${ok ? ' done' : ''}">
+          <h4>${esc(d.title)}${d.sub ? ` <small>${esc(d.sub)}</small>` : ''}${
+            multi && preparing ? `<button type="button" class="kt-dish-btn" data-kdish="${d.num}" data-ready="${ok ? 0 : 1}" aria-pressed="${ok}">${ok ? '✓ Listo' : 'Marcar listo'}</button>` : ''
+          }</h4>
+          ${d.note ? `<p class="kt-note">📝 ${esc(d.note)}</p>` : ''}
+          <ul>${d.items.filter((i) => i.type !== 'plate').map((it) => `<li>${itemLine(it)}</li>`).join('')}</ul>
+        </section>`;
+      })
+      .join('')}
+      ${loose.length ? `<section class="kt-dish loose"><h4>Para la mesa</h4><ul>${loose.map((it) => `<li>${itemLine(it)}</li>`).join('')}</ul></section>` : ''}
+    </div>
+    <footer>${
+      preparing
+        ? left
+          ? `<button type="button" class="kt-go" disabled>Faltan ${left} plato${left === 1 ? '' : 's'}</button>`
+          : `<button type="button" class="kt-go ready" data-move="ready">✓ Listo para ${o.deliveryMode === 'delivery' ? 'enviar' : 'entregar'}</button>`
+        : `<button type="button" class="kt-go" data-move="preparing">▶ Empezar</button>`
+    }</footer>
+  </article>`;
+}
+function paintKitchen() {
+  const board = $('#kt-board');
+  if (!board || $('#view-kitchen').hidden || !state.data) return;
+  const all = state.data.orders || [];
+  const todo = all.filter((o) => (o.status === 'pending' && !waiting(o)) || o.status === 'preparing').sort((a, b) => sortTime(a) - sortTime(b) || a.id - b.id);
+  const later = all.filter(waiting).sort((a, b) => sortTime(a) - sortTime(b));
+  board.innerHTML = todo.length
+    ? todo.map(kitchenTicket).join('')
+    : '<p class="kt-empty">🎉 Nada por preparar. Los pedidos nuevos aparecen aquí solos, con sonido.</p>';
+  const sched = $('#kt-sched');
+  sched.hidden = !later.length;
+  sched.innerHTML = later.length
+    ? `<strong>⏰ Programados:</strong> ${later.map((o) => `<span>#${esc(o.number.replace(/^PP-/, ''))} ${esc(o.name.split(/\s+/)[0])} · empezar ${hm(startAt(o))}</span>`).join('')}`
+    : '';
+  const late = todo.filter((o) => waitMin(o) >= LATE_MIN).length;
+  $('#kt-count').textContent = `${todo.length} por preparar${late ? ` · ${late} atrasado${late === 1 ? '' : 's'}` : ''}`;
+  $('#kt-clock').textContent = new Date().toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+}
+/** Al abrir la cocina: siempre los pedidos de hoy. */
+export function showKitchen() {
+  if (!isToday()) $('#ord-today')?.click();
+  paintKitchen();
 }
 
 export function initOrdersUi() {
@@ -438,6 +508,35 @@ export function initOrdersUi() {
     if (!document.hidden && timer) {
       fetchOrders();
       schedule();
+    }
+  });
+
+  // Cocina: empezar, listo y plato por plato
+  $('#kt-full').addEventListener('click', () => {
+    const el = $('#view-kitchen');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else el.requestFullscreen?.().catch(() => deps.toast('Este navegador no permite pantalla completa.', true));
+  });
+  $('#kt-board').addEventListener('click', async (e) => {
+    const t = e.target.closest('.kt-ticket');
+    const b = e.target.closest('button');
+    if (!t || !b || b.disabled) return;
+    const id = Number(t.dataset.id);
+    unlockAudio();
+    if (b.dataset.move) {
+      b.disabled = true;
+      return move(id, b.dataset.move, t.dataset.status);
+    }
+    if (b.dataset.kdish) {
+      const o = state.data.orders.find((x) => x.id === id);
+      b.disabled = true;
+      try {
+        const r = await deps.api(`/orders/${id}/dish`, { method: 'PUT', body: { dish: Number(b.dataset.kdish), ready: b.dataset.ready === '1' } });
+        o.readyDishes = r.readyDishes;
+      } catch (err) {
+        if (err.message !== 'sesión') deps.toast(err.message, true);
+      }
+      render();
     }
   });
 

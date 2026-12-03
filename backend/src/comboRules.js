@@ -1,7 +1,11 @@
 // Menú del día y combos del Bufé: un plato armado (plato + porciones) con entradas o bebidas incluidas,
 // a precio cerrado. El dueño los arma en el panel; el servidor revisa que el plato pedido sea igualito.
 
+import { DAYS, limaClock } from './storeRules.js';
+
 export const MAX_COMBOS = 12;
+/** ¿Sale hoy? Sin días elegidos = todos los días (hora de Lima). */
+export const comboToday = (c, now = new Date()) => !c.days?.length || c.days.includes(limaClock(now).day);
 const MAX_COMBO_EXTRAS = 4;
 const round2 = (n) => Math.round(n * 100) / 100;
 const slug = (s) =>
@@ -44,15 +48,19 @@ export function normalizeCombos(list, index) {
     const price = round2(Number(raw.price));
     if (!(price > 0) || price > 500) return { ok: false, error: `${name}: pon un precio válido.` };
     const desc = String(raw.desc || '').trim().replace(/\s+/g, ' ').slice(0, 90);
-    out.push({ id, name, desc, price, plateId: plate.id, portions, extras, active: raw.active !== false });
+    // Días en que sale (ej. el ají de gallina solo los lunes). Todos marcados = todos los días.
+    let days = Array.isArray(raw.days) ? DAYS.filter((d) => raw.days.includes(d)) : [];
+    if (Array.isArray(raw.days) && raw.days.length && !days.length) return { ok: false, error: `${name}: elige días válidos.` };
+    if (days.length === DAYS.length) days = [];
+    out.push({ id, name, desc, price, plateId: plate.id, portions, extras, active: raw.active !== false, days });
   }
   return { ok: true, value: out };
 }
 
-/** Combos que ve el cliente: activos, con todo en la carta, y si alcanza el stock. */
-export function publicCombos(combos, index) {
+/** Combos que ve el cliente: activos, de hoy, con todo en la carta, y si alcanza el stock. */
+export function publicCombos(combos, index, now = new Date()) {
   return (combos || [])
-    .filter((c) => c.active && index.plates.has(c.plateId) && [...c.portions, ...c.extras].every((id) => index.items.has(id)))
+    .filter((c) => c.active && comboToday(c, now) && index.plates.has(c.plateId) && [...c.portions, ...c.extras].every((id) => index.items.has(id)))
     .map((c) => {
       const need = new Map();
       for (const id of [...c.portions, ...c.extras]) need.set(id, (need.get(id) || 0) + 1);
@@ -76,7 +84,7 @@ export function matchesCombo(combo, plateId, portionIds) {
 export function describeCombos(combos, index) {
   return (combos || []).map((c) => {
     const broken = !index.plates.has(c.plateId) || ![...c.portions, ...c.extras].every((id) => index.items.has(id));
-    const pub = broken ? null : publicCombos([{ ...c, active: true }], index)[0];
-    return { ...c, regular: pub ? pub.regular : null, soldOut: pub ? pub.soldOut : false, broken };
+    const pub = broken ? null : publicCombos([{ ...c, active: true, days: [] }], index)[0];
+    return { ...c, days: c.days || [], today: comboToday(c), regular: pub ? pub.regular : null, soldOut: pub ? pub.soldOut : false, broken };
   });
 }

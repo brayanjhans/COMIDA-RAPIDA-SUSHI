@@ -279,3 +279,7 @@
 /* Sugerencia antes de pagar ("¿Le agregas una chicha?") */
 #pedido-ask p:has(.pd-sug-img) { display: flex; align-items: center; gap: 10px; }
 .pd-sug-img { width: 54px; height: 54px; object-fit: contain; flex: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2)); }
+
+/* Algo del pedido se acabó mientras se armaba */
+.pd-short { display: block; margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: #ffe2dc; color: #b23a2e !important; font-style: normal; font-weight: 700; font-size: 12.5px; }
+.pd-loose li.short { background: #fff4f2; }

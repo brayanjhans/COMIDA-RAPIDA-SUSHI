@@ -31,6 +31,7 @@
       <h1>Panel del dueño</h1>
       <nav class="views" aria-label="Secciones del panel">
         <button type="button" data-view="pedidos">🧾 Pedidos <span id="orders-badge" class="views-badge" hidden></span></button>
+        <button type="button" data-view="cocina">👩‍🍳 Cocina</button>
         <button type="button" data-view="carta">🍽️ Carta <span id="stock-badge" class="views-badge warn" hidden></span></button>
         <button type="button" data-view="reportes">📊 Reportes</button>
         <button type="button" data-view="tienda">🏪 Tienda <span id="store-dot" class="views-dot" hidden></span></button>
@@ -71,6 +72,18 @@
         <summary>Entregados y cancelados <span id="ord-done-n" class="muted"></span></summary>
         <div id="ord-done-list" class="done-list"></div>
       </details>
+    </section>
+
+    <!-- Cocina: pantalla para la tablet, solo lo que hay que preparar -->
+    <section id="view-kitchen" class="kitchen" hidden>
+      <div class="kt-bar">
+        <h2>👩‍🍳 Cocina</h2>
+        <span id="kt-count" class="kt-count"></span>
+        <span id="kt-clock" class="kt-clock" aria-label="Hora"></span>
+        <button id="kt-full" type="button" class="btn ghost small">⛶ Pantalla completa</button>
+      </div>
+      <div id="kt-sched" class="kt-sched" hidden></div>
+      <div id="kt-board" class="kt-board" aria-live="polite"></div>
     </section>
 
     <!-- Reportes -->
@@ -159,6 +172,10 @@
           <fieldset class="cb-pick">
             <legend>Incluye (entrada, bebida o postre) <small class="muted">· opcional, hasta 4</small></legend>
             <div id="cb-extras" class="cb-chips"></div>
+          </fieldset>
+          <fieldset class="cb-pick">
+            <legend>¿Qué días sale? <small class="muted">· todos marcados = todos los días</small></legend>
+            <div id="cb-days" class="cb-days"></div>
           </fieldset>
           <p id="cb-calc" class="cb-calc" aria-live="polite"></p>
           <label class="chk"><input id="cb-active" type="checkbox" checked /> Visible en la carta</label>
