@@ -1,6 +1,7 @@
 // Cuenta del cliente: ícono de usuario, iniciar sesión / crear cuenta y "Mis pedidos".
 // Si entra el usuario del dueño, se guarda el token del panel y se va a /admin.html.
 import { openTracker, statusLabel } from './seguimiento.js';
+import { getStore } from './tienda.js';
 
 const TOKEN_KEY = 'pp_cliente';
 const $ = (s) => document.querySelector(s);
@@ -12,6 +13,7 @@ let api = '/api';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let user = null;
 let mode = 'login';
+let resetToken = ''; // enlace #clave=... que manda el local para cambiar la contraseña
 const listeners = [];
 let lastFocus = null;
 
@@ -37,12 +39,21 @@ function paintButton() {
 function setMode(next) {
   mode = next;
   const reg = mode === 'register';
+  const reset = mode === 'reset';
   el.tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.mode === mode)));
+  el.tabs[0].parentElement.hidden = reset;
   el.form.classList.toggle('is-register', reg);
-  el.title.textContent = reg ? 'Crea tu cuenta' : '¡Hola de nuevo!';
-  el.sub.textContent = reg ? 'Solo una vez: después tus pedidos salen en segundos.' : 'Entra y tus datos se llenan solos al pagar.';
-  el.submit.textContent = reg ? 'Crear mi cuenta ↗' : 'Entrar ↗';
-  el.pass.autocomplete = reg ? 'new-password' : 'current-password';
+  el.form.classList.toggle('is-reset', reset);
+  el.form.classList.toggle('is-login', mode === 'login');
+  $('#acct-forgot-msg').hidden = true;
+  el.title.textContent = reset ? 'Crea tu nueva contraseña' : reg ? 'Crea tu cuenta' : '¡Hola de nuevo!';
+  el.sub.textContent = reset
+    ? 'Mínimo 6 caracteres. Toca “Ver” para revisarla. Al guardar, entras directo.'
+    : reg
+      ? 'Solo una vez: después tus pedidos salen en segundos.'
+      : 'Entra y tus datos se llenan solos al pagar.';
+  el.submit.textContent = reset ? 'Guardar y entrar ↗' : reg ? 'Crear mi cuenta ↗' : 'Entrar ↗';
+  el.pass.autocomplete = reg || reset ? 'new-password' : 'current-password';
   el.err.textContent = '';
   el.form.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
 }
@@ -57,7 +68,7 @@ export function openAccount(startMode) {
     el.auth.hidden = false;
     el.profile.hidden = true;
     setMode(startMode || mode);
-    setTimeout(() => (mode === 'register' ? el.name : el.user).focus(), 120);
+    setTimeout(() => (mode === 'register' ? el.name : mode === 'reset' ? el.pass : el.user).focus(), 120);
   }
 }
 
@@ -148,6 +159,7 @@ async function submit(e) {
   if (el.submit.disabled) return;
   el.err.textContent = '';
   el.form.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
+  if (mode === 'reset') return submitReset();
   const body = { username: el.user.value.trim(), password: el.pass.value };
   if (mode === 'register') {
     body.name = el.name.value.trim();
@@ -194,6 +206,45 @@ async function submit(e) {
   }
 }
 
+// Nueva contraseña con el enlace del local
+async function submitReset() {
+  if (el.pass.value.length < 6) return fieldError('password', 'La contraseña debe tener al menos 6 caracteres.');
+  el.submit.disabled = true;
+  try {
+    const res = await fetch(`${api}/account/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: resetToken, password: el.pass.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return fieldError(data.field || '', data.error || 'No se pudo cambiar. Intenta de nuevo.');
+    token = data.token;
+    user = data.user;
+    localStorage.setItem(TOKEN_KEY, token);
+    resetToken = '';
+    el.form.reset();
+    setMode('login');
+    closeAccount();
+    emit('logged');
+  } catch {
+    el.err.textContent = 'Error de conexión. Intenta de nuevo.';
+  } finally {
+    el.submit.disabled = false;
+  }
+}
+
+// "¿Olvidaste tu contraseña?": el local manda un enlace por WhatsApp
+function showForgot() {
+  const msg = $('#acct-forgot-msg');
+  const wa = getStore()?.whatsapp;
+  const user = el.user.value.trim();
+  const text = `Hola, olvidé mi contraseña de Poke Pal${user ? ` (usuario @${user})` : ''}. ¿Me envían un enlace para cambiarla?`;
+  msg.hidden = false;
+  msg.innerHTML = wa
+    ? `Escríbenos y te mandamos un enlace para crear una nueva: <a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Pedir enlace por WhatsApp ↗</a>`
+    : 'Llama o escribe al local y te mandamos por WhatsApp un enlace para crear una nueva.';
+}
+
 /** Llamar después de un pedido: el servidor recordó nombre, celular y local. */
 export async function refreshUser() {
   if (!token) return;
@@ -212,8 +263,66 @@ export async function refreshUser() {
   emit();
 }
 
+// Panel de la cuenta (el mismo en Bufé y Nikkei)
+const ACCOUNT_HTML = `
+  <div id="acct-overlay" role="dialog" aria-modal="true" aria-labelledby="acct-title" hidden>
+    <div id="acct-card">
+      <button type="button" class="acct-close" id="acct-close" aria-label="Cerrar">×</button>
+      <section class="acct-view" id="acct-auth">
+        <div class="acct-tabs" role="tablist" aria-label="Cuenta">
+          <button type="button" role="tab" class="acct-tab" data-mode="login" aria-selected="true">Iniciar sesión</button>
+          <button type="button" role="tab" class="acct-tab" data-mode="register" aria-selected="false">Crear cuenta</button>
+        </div>
+        <h2 id="acct-title">¡Hola de nuevo!</h2>
+        <p class="acct-sub" id="acct-sub">Entra y tus datos se llenan solos al pagar.</p>
+        <form id="acct-form" novalidate>
+          <div class="acct-field reg-only">
+            <label for="acct-name">Tu nombre</label>
+            <input id="acct-name" name="name" type="text" autocomplete="name" placeholder="Rosa Quispe" />
+          </div>
+          <div class="acct-field reg-only">
+            <label for="acct-phone">Celular</label>
+            <input id="acct-phone" name="phone" type="tel" autocomplete="tel" placeholder="987 654 321" />
+          </div>
+          <div class="acct-field user-field">
+            <label for="acct-user">Usuario</label>
+            <input id="acct-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="rosa.quispe" />
+          </div>
+          <div class="acct-field">
+            <label for="acct-pass">Contraseña</label>
+            <div class="acct-pass-wrap">
+              <input id="acct-pass" name="password" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres" />
+              <button type="button" class="acct-eye" id="acct-eye" aria-label="Mostrar contraseña" aria-pressed="false">Ver</button>
+            </div>
+          </div>
+          <div class="acct-err" id="acct-err" role="alert"></div>
+          <button type="submit" class="acct-submit" id="acct-submit">Entrar ↗</button>
+          <button type="button" class="acct-forgot login-only" id="acct-forgot">¿Olvidaste tu contraseña?</button>
+          <p class="acct-forgot-msg" id="acct-forgot-msg" hidden></p>
+        </form>
+      </section>
+      <section class="acct-view" id="acct-profile" hidden>
+        <div class="acct-hello">
+          <span class="acct-big-ava" id="acct-initial" aria-hidden="true">R</span>
+          <div>
+            <h2 id="acct-hello-name">¡Hola!</h2>
+            <p class="acct-sub" id="acct-hello-sub"></p>
+          </div>
+        </div>
+        <div class="acct-perk">⚡ Al pagar, tu nombre, celular y local ya aparecen llenos.</div>
+        <h3 class="acct-h3">Mis pedidos</h3>
+        <ul class="acct-orders" id="acct-orders"></ul>
+        <div class="acct-actions">
+          <button type="button" class="acct-submit" id="acct-continue">Seguir comprando ↗</button>
+          <button type="button" class="acct-logout" id="acct-logout">Cerrar sesión</button>
+        </div>
+      </section>
+    </div>
+  </div>`;
+
 export function initCuenta({ apiBase }) {
   api = apiBase || api;
+  if (!$('#acct-overlay')) document.body.insertAdjacentHTML('beforeend', ACCOUNT_HTML);
   Object.assign(el, {
     btn: $('#user-btn'),
     btnName: $('#user-name'),
@@ -272,6 +381,22 @@ export function initCuenta({ apiBase }) {
     el.err.textContent = '';
     i.removeAttribute('aria-invalid');
   }));
+  $('#acct-forgot').addEventListener('click', showForgot);
   paintButton();
   if (token) refreshUser();
+  // Enlace para cambiar la contraseña: /#clave=<código> (el código no se queda en el historial)
+  const m = /^#clave=([a-f0-9]{32})$/.exec(location.hash);
+  if (m) {
+    resetToken = m[1];
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => {
+      if (user) {
+        user = null;
+        token = '';
+        localStorage.removeItem(TOKEN_KEY);
+        paintButton();
+      }
+      openAccount('reset');
+    }, 300);
+  }
 }

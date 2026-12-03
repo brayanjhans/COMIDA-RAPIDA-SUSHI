@@ -1,6 +1,7 @@
 // Panel del dueño: secciones, platos, fotos (se recortan solas) y porciones del día.
 import { shortSoles, stockLevel, trayImage } from './bufeLogic.js';
 import { initOrdersUi, startOrders, stopOrders } from './adminOrders.js';
+import { initTiendaUi, showTiendaView } from './adminTienda.js';
 
 const API = '/api/admin';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -202,7 +203,7 @@ function itemCard(it, cat) {
       ${!it.available ? '<span class="badge gray">Oculto</span>' : it.stockLeft === 0 ? '<span class="badge red">Agotado</span>' : ''}
     </div>
     <div class="card-body">
-      <h3>${esc(it.name)}</h3>
+      <h3>${esc(it.name)}${it.badge ? `<span class="badge-tag">${{ nuevo: 'Nuevo', top: 'Más pedido', picante: 'Picante', oferta: 'Oferta' }[it.badge]}</span>` : ''}</h3>
       <p class="price">${shortSoles(it.price)}${cat.kind === 'porcion' ? ' <small>por porción</small>' : ''}</p>
       <div class="stock">
         <div class="stock-row">
@@ -404,13 +405,16 @@ function openItem(it, cat) {
       <label><input type="radio" name="serve" value="esparcido" ${it?.serve !== 'pieza' ? 'checked' : ''} /> <span><b>Toma la forma de la división</b><small>Arroces, guisos, ensaladas</small></span></label>
       <label><input type="radio" name="serve" value="pieza" ${it?.serve === 'pieza' ? 'checked' : ''} /> <span><b>Entero</b><small>Pollo, huevo, choclo, tamal</small></span></label>
     </fieldset>
-    <label>¿Humea en el plato?
-      <select name="hot">
-        <option value="" ${it?.hot == null ? 'selected' : ''}>Como su sección (${cat.hot ? 'sí' : 'no'})</option>
-        <option value="1" ${it?.hot === true ? 'selected' : ''}>Sí, sale caliente</option>
-        <option value="0" ${it?.hot === false ? 'selected' : ''}>No, es frío</option>
-      </select>
-    </label>` : ''}
+    <fieldset class="pills"><legend>¿Humea en el plato?</legend>
+      <label><input type="radio" name="hot" value="" ${it?.hot == null ? 'checked' : ''} /> Como su sección (${cat.hot ? 'sí' : 'no'})</label>
+      <label><input type="radio" name="hot" value="1" ${it?.hot === true ? 'checked' : ''} /> ♨️ Sale caliente</label>
+      <label><input type="radio" name="hot" value="0" ${it?.hot === false ? 'checked' : ''} /> ❄️ Es frío</label>
+    </fieldset>` : ''}
+    <fieldset class="pills"><legend>Etiqueta en la carta</legend>
+      ${[['', 'Ninguna'], ['nuevo', '✨ Nuevo'], ['top', '🔥 Más pedido'], ['picante', '🌶️ Picante'], ['oferta', '🏷️ Oferta']]
+        .map(([v, l]) => `<label><input type="radio" name="badge" value="${v}" ${(it?.badge || '') === v ? 'checked' : ''} /> ${l}</label>`)
+        .join('')}
+    </fieldset>
     ${kind === 'crema' ? `<label>Color de la crema (para las tiras) <input name="color" type="color" value="${esc(it?.color || '#f2c230')}" /></label>` : ''}
 
     <div class="photos">
@@ -428,6 +432,7 @@ function openItem(it, cat) {
       name: fd.get('name'),
       price: Number(fd.get('price')),
       categoryId: fd.get('categoryId'),
+      badge: fd.get('badge') || null,
     };
     if (kind === 'porcion') {
       body.serve = fd.get('serve');
@@ -440,6 +445,7 @@ function openItem(it, cat) {
       const r = await run(() => api('/items', { method: 'POST', body: { ...body, stockTotal: stock === '' ? null : Number(stock) } }));
       if (!r) return;
       id = r.id;
+      if (body.badge) await run(() => api(`/items/${id}`, { method: 'PUT', body: { badge: body.badge } }));
       for (const [field, file] of Object.entries(pending)) await upload(id, field, file, null);
       if (pending.image) for (const [l, file] of Object.entries(pendingLevels)) await run(() => api(`/items/${id}/level/${l}`, { method: 'POST', raw: file, type: file.type || 'application/octet-stream' }));
       toast(pending.image ? `${body.name} creado y publicado en la tienda.` : `${body.name} creado. Sube su foto para que aparezca en la tienda.`);
@@ -552,10 +558,11 @@ $('#reset-day').addEventListener('click', async () => {
 // ------------------------------------------------------------
 // Vistas: Pedidos / Carta (se recuerda en la dirección: #pedidos o #carta)
 // ------------------------------------------------------------
+const VIEWS = { pedidos: '#view-orders', carta: '#view-menu', reportes: '#view-reports', tienda: '#view-store', cupones: '#view-coupons', clientes: '#view-customers' };
 function setView(view) {
-  const v = view === 'carta' ? 'carta' : 'pedidos';
-  $('#view-orders').hidden = v !== 'pedidos';
-  $('#view-menu').hidden = v !== 'carta';
+  const v = VIEWS[view] ? view : 'pedidos';
+  for (const [k, sel] of Object.entries(VIEWS)) $(sel).hidden = k !== v;
+  showTiendaView(v);
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-current', b.dataset.view === v ? 'page' : 'false'));
   $('#reset-day').hidden = v !== 'carta';
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
@@ -563,6 +570,7 @@ function setView(view) {
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
 initOrdersUi();
+initTiendaUi({ api, toast, confirmBox: (t, x, ok, danger) => confirmBox(t, x, ok, danger, 'No, volver') });
 
 function showApp() {
   $('#app').hidden = false;

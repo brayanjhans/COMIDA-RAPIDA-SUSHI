@@ -1608,3 +1608,14 @@ body.open #bar {
 #glove[data-pose="grab"] .g-grab {
   display: block;
 }
+
+/* Bufé y Nikkei se sienten como una sola tienda: al pasar de una a otra, la barra y el logo
+   se quedan quietos y el resto se funde (navegadores con View Transitions; los demás cambian normal). */
+@view-transition { navigation: auto; }
+#band { view-transition-name: band; }
+#logo { view-transition-name: logo; }
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 0.32s; }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}

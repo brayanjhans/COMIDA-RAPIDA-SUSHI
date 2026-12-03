@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateBufeOrder, validateOrder } from '../src/orders.js';
+import { validateBufeOrder, validateCartOrder, validateOrder } from '../src/orders.js';
 import { buildMenu, indexMenu } from '../src/catalogData.js';
 
 const customer = {
@@ -152,4 +152,65 @@ test('Bufé: no deja pedir más porciones de las que quedan', () => {
   assert.equal(two.ok, false);
   assert.match(two.error, /Solo quedan 1/);
   assert.match(validateBufeOrder({ ...order, portions: [{ itemId: 'arroz_blanco', zone: 0 }] }, ix).error, /Se acabó/);
+});
+
+// ---------------- Pedido con varios platos ----------------
+const cart = {
+  ...customer,
+  kind: 'pedido',
+  dishes: [
+    { type: 'bufe', plateId: 'plato_3', portions: [{ itemId: 'lomo_saltado', zone: 0 }, { itemId: 'arroz_blanco', zone: 1 }], cremas: ['aji_amarillo'] },
+    { type: 'bufe', plateId: 'plato_3', portions: [{ itemId: 'ceviche', zone: 0 }], cremas: [] },
+    { type: 'nikkei', hasRice: true, piles: ['salmon'], sauces: ['shoyu'], sideId: null },
+  ],
+  extras: { inca_kola: 2 },
+  drinks: { yuzu: 1 },
+  sides: { gyoza: 1 },
+};
+
+test('Pedido: varios platos y bowls en una sola lista, cada línea con su plato', () => {
+  const r = validateCartOrder(cart, index);
+  assert.equal(r.ok, true, r.error);
+  // Plato 1: 14 + 3 = 17 · Plato 2: 18 · Bowl: 18 + 8 = 26 · sueltos: 7 + 8 + 12 = 27 → 88
+  assert.equal(r.order.total, 88);
+  assert.equal(r.order.kind, 'pedido');
+  assert.deepEqual([...new Set(r.order.items.filter((it) => it.dish).map((it) => it.dish))], [1, 2, 3]);
+  assert.equal(r.order.items.find((it) => it.id === 'inca_kola').dish, null);
+  assert.equal(r.order.items.find((it) => it.id === 'salmon').dish, 3);
+});
+
+test('Pedido: el stock se cuenta sumando todos los platos', () => {
+  const m = buildMenu(
+    [{ id: 'fondos', name: 'Fondos', kind: 'porcion', main: 1 }],
+    [{ id: 'lomo_saltado', category_id: 'fondos', name: 'Lomo saltado', price: '14.00', stock_total: 5, stock_left: 1 }],
+    [{ id: 'plato_3', name: 'Plato', short_name: '3', price: '0', zones: '[{},{},{}]' }],
+  );
+  const ix = indexMenu(m);
+  const dish = { type: 'bufe', plateId: 'plato_3', portions: [{ itemId: 'lomo_saltado', zone: 0 }], cremas: [] };
+  assert.equal(validateCartOrder({ ...customer, dishes: [dish] }, ix).ok, true);
+  assert.match(validateCartOrder({ ...customer, dishes: [dish, dish] }, ix).error, /Solo quedan 1/);
+});
+
+test('Pedido: rechaza vacío, platos inválidos y demasiados platos', () => {
+  assert.equal(validateCartOrder({ ...customer, dishes: [] }, index).ok, false);
+  assert.equal(validateCartOrder({ ...customer, dishes: [{ type: 'pizza' }] }, index).ok, false);
+  assert.equal(validateCartOrder({ ...customer, dishes: [{ type: 'nikkei', hasRice: false }] }, index).ok, false);
+  assert.equal(validateCartOrder({ ...customer, dishes: Array(13).fill(cart.dishes[1]) }, index).ok, false);
+  // Solo bebidas también es un pedido válido
+  assert.equal(validateCartOrder({ ...customer, dishes: [], drinks: { yuzu: 2 } }, index).ok, true);
+});
+
+test('Pedido: la decoración es gratis, va en su plato y solo acepta la de su escena', () => {
+  const dishes = [
+    { ...cart.dishes[0], deco: ['perejil', 'limon', 'perejil'] },
+    { ...cart.dishes[2], deco: ['ajonjoli', 'flor'] },
+  ];
+  const r = validateCartOrder({ ...customer, dishes }, index);
+  assert.equal(r.ok, true, r.error);
+  const deco = r.order.items.filter((it) => it.type === 'garnish');
+  assert.deepEqual(deco.map((it) => [it.dish, it.id, it.unitPrice]), [[1, 'perejil', 0], [1, 'limon', 0], [2, 'ajonjoli', 0], [2, 'flor', 0]]);
+  // Mismo total que sin decorar: 17 + 26
+  assert.equal(r.order.total, 43);
+  assert.match(validateCartOrder({ ...customer, dishes: [{ ...cart.dishes[0], deco: ['nori'] }] }, index).error, /Decoración/);
+  assert.match(validateCartOrder({ ...customer, dishes: [{ ...cart.dishes[2], deco: 'flor' }] }, index).error, /Decoración/);
 });

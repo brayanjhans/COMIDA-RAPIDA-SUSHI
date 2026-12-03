@@ -346,3 +346,25 @@ body:has(.ub-map:hover) #glove { display: none; }
 body.bufe .co-map, body.bufe .co-map * { cursor: crosshair !important; }
 body.bufe .co-map .leaflet-marker-icon { cursor: grab !important; }
 body.bufe .ub-map, body.bufe .ub-map * { cursor: grab !important; }
+
+/* Calificación */
+.ub-rate { display: grid; justify-items: center; gap: 6px; margin: 10px 0 4px; padding: 12px; border-radius: 14px; background: #fff7e6; text-align: center; }
+.ub-rate[hidden] { display: none; }
+.ub-stars { display: flex; gap: 4px; }
+.ub-stars button { border: 0; background: none; padding: 2px; font-size: 30px; line-height: 1; color: #ddd5c6; cursor: pointer; transition: transform 0.12s ease, color 0.12s ease; }
+.ub-stars button.on { color: #e0a100; }
+.ub-stars button:not(:disabled):hover { transform: scale(1.15); }
+.ub-stars button:focus-visible { outline: 2px solid #0d6a6e; outline-offset: 2px; border-radius: 6px; }
+.ub-stars button:disabled { cursor: default; }
+.ub-rate-more { display: grid; gap: 6px; width: 100%; }
+.ub-rate-more[hidden] { display: none; }
+.ub-rate textarea { width: 100%; resize: none; padding: 8px 10px; border-radius: 10px; border: 1.5px solid #e3ddd2; font: inherit; }
+.ub-rate-send { justify-self: center; border: 0; border-radius: 999px; padding: 8px 20px; background: #0d6a6e; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.ub-rate-msg { margin: 0; font-size: 13px; color: #b83227; }
+.ub-rate-msg:empty { display: none; }
+
+/* Sin mapa (pedido entregado, recojo sin local o cancelado): la tarjeta va al centro */
+.ub-full:has(.ub-map-wrap[hidden]) { background: radial-gradient(circle at 50% 30%, #fff8f0 0, #f4e6d4 70%); }
+@media (min-width: 761px) {
+  .ub-full:has(.ub-map-wrap[hidden]) .ub-sheet { left: 50%; translate: -50% 0; width: 420px; top: 90px; }
+}

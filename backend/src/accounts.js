@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { checkAdminPassword, issueAdminToken } from './admin.js';
 import { hashPassword, validateRegistration, verifyPassword } from './accountRules.js';
+import { useResetToken } from './store.js';
 
 const SESSION_DAYS = 30;
 
@@ -107,6 +108,27 @@ accountsRouter.post(
     }
     const token = await createSession(id);
     res.status(201).json({ token, user: { username, name, phone, deliveryMode: 'pickup', location: null } });
+  }),
+);
+
+// Cambiar la contraseña con el enlace que manda el local por WhatsApp (#clave=...)
+accountsRouter.post(
+  '/reset',
+  wrap(async (req, res) => {
+    const password = String(req.body?.password ?? '');
+    if (password.length < 6 || password.length > 100) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.', field: 'password' });
+    let id;
+    try {
+      id = await useResetToken(req.body?.token);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+    await pool.execute('UPDATE customers SET password_hash = ? WHERE id = ?', [await hashPassword(password), id]);
+    // El enlace sirve una vez y cierra las sesiones abiertas en otros celulares
+    await pool.execute('DELETE FROM customer_resets WHERE customer_id = ?', [id]);
+    await pool.execute('DELETE FROM customer_sessions WHERE customer_id = ?', [id]);
+    const [[c]] = await pool.execute('SELECT * FROM customers WHERE id = ?', [id]);
+    res.json({ token: await createSession(id), user: publicUser(c) });
   }),
 );
 

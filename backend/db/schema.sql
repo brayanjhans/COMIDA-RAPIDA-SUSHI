@@ -26,10 +26,20 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal       DECIMAL(10, 2) NOT NULL,
   delivery_fee   DECIMAL(10, 2) NOT NULL DEFAULT 0,
   tip_amount     DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  -- forma de pago (cash | yape | card) y cupón usado
+  payment_method VARCHAR(10)  NOT NULL DEFAULT 'cash',
+  coupon_code    VARCHAR(20)  NULL,
+  discount       DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total          DECIMAL(10, 2) NOT NULL,
   status         ENUM('pending', 'preparing', 'ready', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
   -- hash del código con el que el cliente (aunque no tenga cuenta) sigue su pedido
   track_hash     CHAR(64)     NULL,
+  -- calificación del cliente después de recibir su pedido
+  rating         TINYINT UNSIGNED NULL,
+  rating_comment VARCHAR(300) NULL,
+  rated_at       DATETIME     NULL,
+  -- platos que la cocina ya marcó como listos ("1,3")
+  ready_dishes   VARCHAR(60)  NULL,
   created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -43,6 +53,8 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS order_items (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   order_id    INT UNSIGNED NOT NULL,
+  -- plato al que pertenece (1, 2, 3…); NULL = suelto (bebidas, entradas)
+  dish        TINYINT UNSIGNED NULL,
   item_type   VARCHAR(20)  NOT NULL,
   item_id     VARCHAR(40)  NOT NULL,
   item_name   VARCHAR(80)  NOT NULL,
@@ -93,6 +105,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   level_medio   VARCHAR(200)  NULL,
   level_poco    VARCHAR(200)  NULL,
   level_vacio   VARCHAR(200)  NULL,
+  badge         VARCHAR(20)   NULL,
   available     TINYINT(1)    NOT NULL DEFAULT 1,
   sort          SMALLINT      NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
@@ -148,4 +161,36 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   expires_at   DATETIME     NOT NULL,
   PRIMARY KEY (token_hash),
   KEY idx_admin_sessions_exp (expires_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Configuración de la tienda (horario, pausa, Yape, WhatsApp). Valor en JSON.
+CREATE TABLE IF NOT EXISTS store_settings (
+  k            VARCHAR(40)  NOT NULL,
+  v            JSON         NOT NULL,
+  updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (k)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Cupones de descuento (kind: pct = porcentaje, amount = monto fijo en soles)
+CREATE TABLE IF NOT EXISTS coupons (
+  code          VARCHAR(20)  NOT NULL,
+  kind          ENUM('pct', 'amount') NOT NULL DEFAULT 'pct',
+  value         DECIMAL(10, 2) NOT NULL,
+  min_subtotal  DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  max_uses      INT UNSIGNED NULL,
+  uses          INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at    DATETIME     NULL,
+  active        TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (code)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Enlaces para que un cliente cambie su contraseña (los crea el dueño; se guarda solo el hash)
+CREATE TABLE IF NOT EXISTS customer_resets (
+  token_hash   CHAR(64)     NOT NULL,
+  customer_id  INT UNSIGNED NOT NULL,
+  expires_at   DATETIME     NOT NULL,
+  PRIMARY KEY (token_hash),
+  KEY idx_resets_customer (customer_id),
+  CONSTRAINT fk_resets_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

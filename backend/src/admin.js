@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { invalidateMenu } from './catalog.js';
 import { pool } from './db.js';
 import { adminOrdersRouter } from './adminOrders.js';
+import { storeAdminRouter } from './store.js';
 import sharp from 'sharp';
 import { customLevels } from './catalogData.js';
 import { cutout, levelPath, LEVELS, toWebp, trayLevels } from './images.js';
@@ -90,6 +91,7 @@ adminRouter.post('/logout', async (req, res) => {
   res.json({ ok: true });
 });
 adminRouter.use('/orders', adminOrdersRouter);
+adminRouter.use('/store', storeAdminRouter);
 
 const wrap = (fn) => async (req, res) => {
   try {
@@ -123,6 +125,7 @@ async function uniqueId(table, base) {
 
 const KINDS = ['porcion', 'crema', 'extra'];
 const SERVES = ['esparcido', 'pieza'];
+const BADGES = ['nuevo', 'picante', 'top', 'oferta']; // etiqueta opcional en la carta
 const cleanName = (v, max = 60) => {
   const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
   if (!s || s.length > max) throw fail(400, 'Escribe un nombre (máximo ' + max + ' letras).');
@@ -148,7 +151,7 @@ adminRouter.get('/menu', wrap(async (req, res) => {
   const [categories] = await pool.query('SELECT id, name, kind, main, hot, sort FROM menu_categories ORDER BY sort, id');
   const [items] = await pool.query(
     `SELECT id, category_id AS categoryId, name, price, icon, image, portion_image AS portionImage, color, serve, hot,
-            stock_total AS stockTotal, stock_left AS stockLeft, levels, level_medio, level_poco, level_vacio, available, sort
+            stock_total AS stockTotal, stock_left AS stockLeft, levels, level_medio, level_poco, level_vacio, badge, available, sort
        FROM menu_items ORDER BY sort, id`,
   );
   res.json({
@@ -262,6 +265,7 @@ adminRouter.put('/items/:id', express.json(), wrap(async (req, res) => {
   if ('categoryId' in b) set('category_id', (await categoryOf(b.categoryId)).id);
   if ('serve' in b) set('serve', SERVES.includes(b.serve) ? b.serve : 'esparcido');
   if ('hot' in b) set('hot', b.hot == null ? null : bool01(b.hot));
+  if ('badge' in b) set('badge', BADGES.includes(b.badge) ? b.badge : null);
   if ('icon' in b) set('icon', b.icon ? String(b.icon).slice(0, 16) : null);
   if ('color' in b) set('color', /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : null);
   if ('sort' in b) set('sort', Number(b.sort) | 0);

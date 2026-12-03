@@ -22,6 +22,7 @@ export function buildMenu(categoryRows, itemRows, plateRows) {
         hot: it.hot == null ? Boolean(c.hot) : Boolean(it.hot),
         // null = sin límite de porciones
         stockTotal: it.stock_total == null ? null : Number(it.stock_total),
+        badge: it.badge || null,
         stockLeft: it.stock_left == null ? null : Math.max(0, Number(it.stock_left)),
         levels: Boolean(it.levels),
         levelImages: customLevels(it),

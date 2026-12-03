@@ -29,8 +29,9 @@ export async function saveOrder(order) {
     const [result] = await conn.execute(
       `INSERT INTO orders
          (order_kind, customer_id, track_hash, customer_name, customer_phone, delivery_mode, location,
-          address_ref, dest_lat, dest_lng, tip_pct, subtotal, delivery_fee, tip_amount, total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          address_ref, dest_lat, dest_lng, tip_pct, subtotal, delivery_fee, tip_amount,
+          payment_method, coupon_code, discount, total)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.kind || 'nikkei',
         order.customerId || null,
@@ -46,6 +47,9 @@ export async function saveOrder(order) {
         order.subtotal,
         order.deliveryFee,
         order.tipAmount,
+        order.paymentMethod || 'cash',
+        order.couponCode || null,
+        order.discount || 0,
         order.total,
       ],
     );
@@ -53,6 +57,15 @@ export async function saveOrder(order) {
     const orderId = result.insertId;
     const orderNumber = `PP-${ORDER_NUMBER_OFFSET + orderId}`;
     await conn.execute('UPDATE orders SET order_number = ? WHERE id = ?', [orderNumber, orderId]);
+
+    // El cupón se gasta junto con el pedido (si otro cliente usó el último, no se aplica)
+    if (order.couponCode) {
+      const [c] = await conn.execute(
+        'UPDATE coupons SET uses = uses + 1 WHERE code = ? AND active = 1 AND (max_uses IS NULL OR uses < max_uses) AND (expires_at IS NULL OR expires_at > NOW())',
+        [order.couponCode],
+      );
+      if (!c.affectedRows) throw new StockError('Ese cupón ya no está disponible. Quítalo e intenta de nuevo.');
+    }
 
     // Descuenta las porciones del día. Si otro cliente se llevó las últimas, se cancela todo.
     for (const it of order.items) {
@@ -70,8 +83,8 @@ export async function saveOrder(order) {
     }
 
     await conn.query(
-      'INSERT INTO order_items (order_id, item_type, item_id, item_name, unit_price, quantity) VALUES ?',
-      [order.items.map((it) => [orderId, it.type, it.id, it.name, it.unitPrice, it.quantity])],
+      'INSERT INTO order_items (order_id, dish, item_type, item_id, item_name, unit_price, quantity) VALUES ?',
+      [order.items.map((it) => [orderId, it.dish ?? null, it.type, it.id, it.name, it.unitPrice, it.quantity])],
     );
 
     await conn.commit();

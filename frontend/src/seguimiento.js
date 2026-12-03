@@ -5,7 +5,9 @@ import { createTrackMap } from './trackMap.js';
 
 const KEY = 'pp_pedidos';
 const FINAL = ['delivered', 'cancelled'];
-const KEEP_FINISHED_MS = 30 * 60 * 1000; // un pedido entregado se deja de mostrar a la media hora
+const KEEP_FINISHED_MS = 30 * 60 * 1000; // un pedido terminado se deja de mostrar a la media hora…
+const KEEP_TO_RATE_MS = 12 * 60 * 60 * 1000; // …salvo uno entregado sin calificar (12 h para calificar)
+const toRate = (o) => o.status === 'delivered' && !o.rated;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -20,7 +22,7 @@ function readTracked() {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) || '[]');
     const now = Date.now();
-    return Array.isArray(list) ? list.filter((o) => o?.number && (!o.finishedAt || now - o.finishedAt < KEEP_FINISHED_MS)) : [];
+    return Array.isArray(list) ? list.filter((o) => o?.number && (!o.finishedAt || now - o.finishedAt < (toRate(o) ? KEEP_TO_RATE_MS : KEEP_FINISHED_MS))) : [];
   } catch {
     return [];
   }
@@ -31,6 +33,8 @@ function writeTracked(list) {
 export function saveTracked({ number, token, deliveryMode }) {
   writeTracked([{ number, token, deliveryMode, status: 'pending' }, ...readTracked().filter((o) => o.number !== number)]);
   refreshPill();
+  // Pide permiso una sola vez para avisar cuando cambie el estado del pedido
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 }
 function patchTracked(number, patch) {
   const list = readTracked();
@@ -116,6 +120,17 @@ export function mountTracker(container, number, { onStatus, layout = 'compact', 
           <div><strong class="ub-cname">Tu repartidor</strong><small>Moto de Poke Pal</small></div>
           <span class="ub-live" hidden>En vivo</span>
         </div>
+        <form class="ub-rate" hidden>
+          <strong class="ub-rate-q">¿Qué tal estuvo tu pedido?</strong>
+          <div class="ub-stars" role="radiogroup" aria-label="Calificación">
+            ${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="false" data-star="${n}" aria-label="${n} estrella${n > 1 ? 's' : ''}">★</button>`).join('')}
+          </div>
+          <div class="ub-rate-more" hidden>
+            <textarea maxlength="300" rows="2" placeholder="Cuéntanos algo (opcional)" aria-label="Comentario"></textarea>
+            <button type="submit" class="ub-rate-send">Enviar</button>
+          </div>
+          <p class="ub-rate-msg" role="status"></p>
+        </form>
         <dl class="ub-details"></dl>
         <p class="ub-foot"><span class="ub-dot"></span><span class="ub-when">En vivo</span>
           <a class="ub-dir" target="_blank" rel="noopener" hidden>Cómo llegar ↗</a>
@@ -123,6 +138,48 @@ export function mountTracker(container, number, { onStatus, layout = 'compact', 
       </section>
     </div>`;
   const $ = (s) => container.querySelector(s);
+  // Calificación con estrellas cuando el pedido ya llegó
+  let stars = 0;
+  const paintStars = (n) => container.querySelectorAll('.ub-stars button').forEach((b) => {
+    b.classList.toggle('on', Number(b.dataset.star) <= n);
+    b.setAttribute('aria-checked', String(Number(b.dataset.star) === n));
+  });
+  $('.ub-stars').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-star]');
+    if (!b) return;
+    stars = Number(b.dataset.star);
+    paintStars(stars);
+    $('.ub-rate-more').hidden = false;
+    $('.ub-rate textarea').focus();
+  });
+  $('.ub-rate').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!stars) return;
+    const btn = $('.ub-rate-send');
+    btn.disabled = true;
+    try {
+      const token = tokenFor(number);
+      const r = await fetch(`${api}/orders/${encodeURIComponent(number)}/rate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Track-Token': token } : {}), ...auth() },
+        body: JSON.stringify({ stars, comment: $('.ub-rate textarea').value }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok && r.status !== 409) throw new Error(j.error || 'No se pudo enviar.');
+      rated(stars);
+    } catch (err) {
+      $('.ub-rate-msg').textContent = err.message || 'No se pudo enviar. Intenta de nuevo.';
+      btn.disabled = false;
+    }
+  });
+  function rated(n) {
+    paintStars(n);
+    $('.ub-rate').classList.add('done');
+    $('.ub-rate-more').hidden = true;
+    $('.ub-rate-q').textContent = '¡Gracias por tu opinión!';
+    container.querySelectorAll('.ub-stars button').forEach((b) => (b.disabled = true));
+    patchTracked(number, { rated: true });
+  }
   $('.ub-expand')?.addEventListener('click', () => onExpand?.());
   $('.ub-recenter').addEventListener('click', () => {
     userMoved = false;
@@ -165,6 +222,10 @@ export function mountTracker(container, number, { onStatus, layout = 'compact', 
       bar.className = o.status === 'cancelled' ? '' : i < idx || o.status === 'delivered' ? 'done' : i === idx ? 'now' : '';
     });
     $('.ub-stage').textContent = o.status === 'cancelled' ? '' : `${idx + 1} de 4 · ${list[idx]?.[1] || ''}`;
+
+    const rateBox = $('.ub-rate');
+    rateBox.hidden = o.status !== 'delivered';
+    if (o.status === 'delivered' && o.rating && !rateBox.classList.contains('done')) rated(o.rating);
 
     const showCourier = delivery && o.status === 'ready' && (o.courierName || o.courier);
     $('.ub-courier').hidden = !showCourier;
@@ -267,6 +328,18 @@ let pillTimer = null;
 
 function onStatusChange(o) {
   notify(`Tu pedido #${o.number}: ${statusLabel(o.status, o.deliveryMode)}`);
+  // Aviso del sistema si el cliente está en otra pestaña o con el celular bloqueado
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(`Poke Pal · Pedido #${o.number}`, {
+        body: headline(o).title,
+        icon: '/img/mapa/moto.webp',
+        tag: `pp-${o.number}`,
+      });
+    } catch {
+      /* algunos celulares solo permiten avisos desde un service worker */
+    }
+  }
   navigator.vibrate?.(180);
   refreshPill();
 }
@@ -292,7 +365,8 @@ export const trackerOpen = () => Boolean(overlay?.classList.contains('show'));
 /** Muestra el pedido más reciente que aún no se entrega (y consulta su estado de vez en cuando). */
 export async function refreshPill() {
   if (!pill) return;
-  const active = readTracked().find((o) => !FINAL.includes(o.status));
+  const list = readTracked();
+  const active = list.find((o) => !FINAL.includes(o.status)) || list.find(toRate);
   if (!active) {
     pill.hidden = true;
     return;
@@ -300,7 +374,7 @@ export async function refreshPill() {
   pill.hidden = false;
   pill.dataset.number = active.number;
   pill.querySelector('.tp-num').textContent = `#${active.number}`;
-  pill.querySelector('.tp-status').textContent = statusLabel(active.status, active.deliveryMode);
+  pill.querySelector('.tp-status').textContent = toRate(active) ? 'Califica ★' : statusLabel(active.status, active.deliveryMode);
   pill.dataset.status = active.status;
 }
 
@@ -336,7 +410,7 @@ export function initSeguimiento({ apiBase = '/api', authHeaders = () => ({}), to
   pill.type = 'button';
   pill.id = 'track-pill';
   pill.hidden = true;
-  pill.innerHTML = '<span class="tp-ico" aria-hidden="true">🧾</span><span class="tp-txt">Mi pedido <b class="tp-num"></b></span><span class="tp-status"></span>';
+  pill.innerHTML = '<span class="tp-ico" aria-hidden="true">🛵</span><span class="tp-txt">Seguir pedido <b class="tp-num"></b></span><span class="tp-status"></span>';
   pill.addEventListener('click', () => openTracker(pill.dataset.number));
   document.body.appendChild(pill);
 

@@ -1,6 +1,7 @@
 // Panel del dueño: pantalla de pedidos (tablero en vivo con aviso de pedidos nuevos).
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const PAY = { cash: '💵 Efectivo', yape: '📱 Yape / Plin', card: '💳 Tarjeta' };
 const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
 
 const COLUMNS = [
@@ -18,6 +19,7 @@ const TYPE_LABEL = {
   sauce: 'Salsas',
   side: 'Acompañamiento',
   drink: 'Bebidas',
+  garnish: 'Decoración ✨',
 };
 const POLL_MS = 6000;
 const LATE_MIN = 15; // un pedido recibido hace más de esto se marca en rojo
@@ -139,13 +141,81 @@ export function stopOrders() {
 function visibleOrders() {
   const q = state.q.trim().toLowerCase();
   return (state.data?.orders || []).filter((o) => {
-    if (state.kind !== 'all' && o.kind !== state.kind) return false;
+    if (state.kind !== 'all' && o.kind !== state.kind) {
+      // Un pedido con varios platos aparece en Bufé y/o Nikkei según lo que lleve
+      const want = state.kind === 'bufe' ? 'plate' : 'base';
+      if (!(isMulti(o) && o.items.some((i) => i.type === want))) return false;
+    }
     if (!q) return true;
     return [o.number, o.name, o.phone, o.username].some((v) => String(v || '').toLowerCase().includes(q));
   });
 }
 
+/** Platos del pedido (1, 2, 3…) con sus líneas; lo que no es de un plato va en "Para la mesa". */
+function dishesOf(o) {
+  const map = new Map();
+  const loose = [];
+  for (const it of o.items) {
+    if (it.dish == null) loose.push(it);
+    else {
+      if (!map.has(it.dish)) map.set(it.dish, []);
+      map.get(it.dish).push(it);
+    }
+  }
+  const n = { Plato: 0, Bowl: 0 };
+  const dishes = [...map]
+    .sort((a, b) => a[0] - b[0])
+    .map(([num, items]) => {
+      const head = items.find((i) => i.type === 'plate' || i.type === 'base');
+      const kind = head?.type === 'base' ? 'Bowl' : 'Plato';
+      return { num, kind, title: `${kind} ${++n[kind]}`, sub: head?.type === 'plate' ? head.name : 'Poke bowl', items: items.filter((i) => i !== head || i.type === 'base') };
+    });
+  return { dishes, loose };
+}
+const itemLine = (it) => `${it.type === 'garnish' ? '✨ ' : ''}${it.quantity > 1 ? `<b>${it.quantity}×</b> ` : ''}${esc(it.name)}`;
+const isMulti = (o) => o.items.some((i) => i.dish != null);
+const pendingDishes = (o) => (isMulti(o) ? dishesOf(o).dishes.filter((d) => !(o.readyDishes || []).includes(d.num)).length : 0);
+
+function multiItemsHtml(o) {
+  const { dishes, loose } = dishesOf(o);
+  const open = o.status === 'pending' || o.status === 'preparing';
+  return `${dishes
+    .map((d) => {
+      const done = (o.readyDishes || []).includes(d.num);
+      return `<div class="oc-dish${done ? ' done' : ''}">
+        <label class="oc-dish-head">${open && dishes.length > 1 ? `<input type="checkbox" data-dish="${d.num}" ${done ? 'checked' : ''} aria-label="${esc(d.title)} listo" />` : ''}
+          <span>${d.kind === 'Bowl' ? '🥗' : '🍛'} <b>${esc(d.title)}</b> · ${esc(d.sub)}</span></label>
+        <ul>${d.items.map((it) => `<li>${itemLine(it)}</li>`).join('')}</ul>
+      </div>`;
+    })
+    .join('')}
+    ${loose.length ? `<div class="oc-dish loose"><span class="oc-dish-head"><span>🥤 <b>Para la mesa</b></span></span><ul>${loose.map((it) => `<li>${itemLine(it)}</li>`).join('')}</ul></div>` : ''}`;
+}
+
+/** Comanda para la cocina: plato por plato, en una ventana lista para imprimir. */
+function printTicket(o) {
+  const { dishes, loose } = isMulti(o) ? dishesOf(o) : { dishes: [{ title: o.kind === 'nikkei' ? 'Bowl 1' : 'Plato 1', sub: '', items: o.items }], loose: [] };
+  const block = (title, items) =>
+    `<h2>${esc(title)}</h2><ul>${items.map((it) => `<li>${it.type === 'garnish' ? 'Decorar: ' : ''}${it.quantity > 1 ? `${it.quantity}× ` : ''}${esc(it.name)}</li>`).join('')}</ul>`;
+  const w = window.open('', '_blank', 'width=420,height=640');
+  if (!w) return deps.toast('Permite las ventanas emergentes para imprimir la comanda.', true);
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Comanda ${esc(o.number)}</title>
+    <style>body{font:15px/1.35 'Courier New',monospace;margin:16px;color:#000}h1{font-size:20px;margin:0}h2{font-size:16px;margin:14px 0 4px;border-top:1px dashed #000;padding-top:8px}
+    ul{margin:0;padding-left:18px}p{margin:2px 0}.big{font-size:18px;font-weight:700}@media print{button{display:none}}</style></head><body>
+    <h1>POKE PAL · ${esc(o.number)}</h1>
+    <p class="big">${esc(o.name)}</p>
+    <p>${o.deliveryMode === 'delivery' ? 'DELIVERY' : 'RECOJO'} · ${esc(o.location)}</p>
+    <p>${esc(new Date(o.createdAt).toLocaleString('es-PE'))} · ${dishes.length} plato${dishes.length === 1 ? '' : 's'}</p>
+    ${dishes.map((d) => block(`${d.title}${d.sub ? ` · ${d.sub}` : ''}`, d.items)).join('')}
+    ${loose.length ? block('Para la mesa', loose) : ''}
+    <h2>Total S/ ${Number(o.total).toFixed(2)} · ${esc((PAY[o.paymentMethod] || PAY.cash).replace(/^\S+\s/, ''))}</h2>
+    <button onclick="print()">Imprimir</button>
+    <script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
 function itemsHtml(o) {
+  if (isMulti(o)) return multiItemsHtml(o);
   const plate = o.items.find((i) => i.type === 'plate' || i.type === 'base');
   const groups = new Map();
   for (const it of o.items) {
@@ -189,7 +259,7 @@ function cardHtml(o) {
   return `<article class="oc${state.fresh.has(o.id) ? ' fresh' : ''}${late ? ' late' : ''}${o.status === 'cancelled' ? ' cancelled' : ''}" data-id="${o.id}" data-status="${o.status}">
       <header class="oc-head">
         <span class="oc-num">#${esc(o.number)}</span>
-        <span class="oc-kind k-${esc(o.kind)}">${o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span>
+        <span class="oc-kind k-${esc(o.kind)}">${isMulti(o) ? `${dishesOf(o).dishes.length} plato${dishesOf(o).dishes.length === 1 ? '' : 's'}` : o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span>
         <span class="oc-ago" data-ts="${esc(o.createdAt)}" title="${esc(new Date(o.createdAt).toLocaleString('es-PE'))}">${agoText(o.createdAt)}</span>
       </header>
       <div class="oc-who">
@@ -206,10 +276,19 @@ function cardHtml(o) {
       <div class="oc-items">${itemsHtml(o)}</div>
       <footer class="oc-foot">
         <div class="oc-total"><span>Total</span><strong>${soles(o.total)}</strong>
-          ${o.deliveryFee ? `<small>incl. delivery ${soles(o.deliveryFee)}</small>` : ''}${o.tip ? `<small>propina ${soles(o.tip)}</small>` : ''}</div>
+          ${o.deliveryFee ? `<small>incl. delivery ${soles(o.deliveryFee)}</small>` : ''}${o.tip ? `<small>propina ${soles(o.tip)}</small>` : ''}
+          ${Number(o.discount) ? `<small>cupón ${esc(o.couponCode || '')} −${soles(o.discount)}</small>` : ''}</div>
+        <div class="oc-pay">${PAY[o.paymentMethod] || PAY.cash}${o.rating ? ` <span class="oc-rate" title="${esc(o.ratingComment || 'Sin comentario')}">${'★'.repeat(o.rating)}</span>` : ''}</div>
         ${closed ? `<span class="oc-state s-${o.status}">${STATUS_LABEL[o.status]}</span>` : ''}
         <div class="oc-actions">
-          ${col ? `<button type="button" class="btn primary small" data-move="${col.next}">${col.nextLabel}</button>` : ''}
+          ${
+            col
+              ? col.next === 'ready' && pendingDishes(o)
+                ? `<button type="button" class="btn primary small" disabled title="Marca cada plato cuando esté listo">Faltan ${pendingDishes(o)} plato${pendingDishes(o) === 1 ? '' : 's'}</button>`
+                : `<button type="button" class="btn primary small" data-move="${col.next}">${col.nextLabel}</button>`
+              : ''
+          }
+          <button type="button" class="btn ghost small icon" data-print title="Imprimir comanda" aria-label="Imprimir comanda">🖨</button>
           ${back ? `<button type="button" class="btn ghost small icon" data-move="${back}" title="Volver a “${STATUS_LABEL[back]}”" aria-label="Volver a ${STATUS_LABEL[back]}">↩</button>` : ''}
           ${!closed ? `<button type="button" class="btn danger ghost small" data-cancel>Cancelar</button>` : ''}
         </div>
@@ -325,6 +404,20 @@ export function initOrdersUi() {
     if (!card) return;
     const id = Number(card.dataset.id);
     const from = card.dataset.status;
+    if (e.target.closest('[data-print]')) return printTicket(state.data.orders.find((x) => x.id === id));
+    const dishBox = e.target.closest('[data-dish]');
+    if (dishBox) {
+      const o = state.data.orders.find((x) => x.id === id);
+      try {
+        const r = await deps.api(`/orders/${id}/dish`, { method: 'PUT', body: { dish: Number(dishBox.dataset.dish), ready: dishBox.checked } });
+        o.readyDishes = r.readyDishes;
+        render();
+      } catch (err) {
+        dishBox.checked = !dishBox.checked;
+        if (err.message !== 'sesión') deps.toast(err.message, true);
+      }
+      return;
+    }
     const mv = e.target.closest('[data-move]');
     if (mv) {
       mv.disabled = true;

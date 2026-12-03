@@ -16,6 +16,7 @@ const wrap = (fn) => async (req, res) => {
   }
 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const parseDishes = (v) => String(v || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
 
 /**
  * GET /api/admin/orders?date=YYYY-MM-DD&v=<versión>
@@ -38,7 +39,8 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
     `SELECT o.id, o.order_number AS number, o.order_kind AS kind, o.status, o.customer_name AS name,
             o.customer_phone AS phone, o.delivery_mode AS deliveryMode, o.location, o.address_ref AS addressRef,
             o.dest_lat AS destLat, o.dest_lng AS destLng, o.courier_at AS courierAt, o.subtotal,
-            o.delivery_fee AS deliveryFee, o.tip_amount AS tip, o.total, o.created_at AS createdAt,
+            o.delivery_fee AS deliveryFee, o.tip_amount AS tip, o.payment_method AS paymentMethod, o.coupon_code AS couponCode,
+            o.discount, o.rating, o.rating_comment AS ratingComment, o.ready_dishes AS readyDishes, o.total, o.created_at AS createdAt,
             o.updated_at AS updatedAt, c.username
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
       WHERE o.created_at >= ? AND o.created_at < ?
@@ -48,10 +50,10 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
   const byId = new Map(rows.map((o) => [o.id, { ...o, items: [] }]));
   if (byId.size) {
     const [items] = await pool.query(
-      'SELECT order_id AS orderId, item_type AS type, item_name AS name, unit_price AS unitPrice, quantity FROM order_items WHERE order_id IN (?) ORDER BY id',
+      'SELECT order_id AS orderId, dish, item_type AS type, item_name AS name, unit_price AS unitPrice, quantity FROM order_items WHERE order_id IN (?) ORDER BY id',
       [[...byId.keys()]],
     );
-    for (const it of items) byId.get(it.orderId)?.items.push({ type: it.type, name: it.name, unitPrice: Number(it.unitPrice), quantity: it.quantity });
+    for (const it of items) byId.get(it.orderId)?.items.push({ dish: it.dish, type: it.type, name: it.name, unitPrice: Number(it.unitPrice), quantity: it.quantity });
   }
   const orders = [...byId.values()].map((o) => ({
     ...o,
@@ -61,6 +63,7 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
     total: Number(o.total),
     destLat: o.destLat == null ? null : Number(o.destLat),
     destLng: o.destLng == null ? null : Number(o.destLng),
+    readyDishes: parseDishes(o.readyDishes),
   }));
   res.json({ version, lastId: ver.lastId || 0, orders, summary: summarize(orders) });
 }));
@@ -81,6 +84,14 @@ adminOrdersRouter.put('/:id/status', express.json({ limit: '1kb' }), wrap(async 
       throw fail(409, `El pedido ${order.number} ya cambió en otra pantalla. Se actualizó la lista.`);
     }
     if (!canMove(order.status, to)) throw fail(400, `El pedido ${order.number} no puede pasar a ese estado.`);
+    // Con varios platos, "listo" solo cuando la cocina marcó todos
+    if (to === 'ready') {
+      const [ds] = await conn.execute('SELECT DISTINCT dish FROM order_items WHERE order_id = ? AND dish IS NOT NULL', [id]);
+      const [[r]] = await conn.execute('SELECT ready_dishes AS v FROM orders WHERE id = ?', [id]);
+      const done = new Set(parseDishes(r?.v));
+      const missing = ds.filter((d) => !done.has(d.dish)).length;
+      if (ds.length > 1 && missing) throw fail(409, `Faltan ${missing} plato${missing > 1 ? 's' : ''} por marcar como listo.`);
+    }
 
     await conn.execute('UPDATE orders SET status = ? WHERE id = ?', [to, id]);
 
@@ -108,6 +119,22 @@ adminOrdersRouter.put('/:id/status', express.json({ limit: '1kb' }), wrap(async 
   } finally {
     conn.release();
   }
+}));
+
+/** PUT /api/admin/orders/:id/dish { dish, ready } — la cocina marca cada plato cuando lo termina. */
+adminOrdersRouter.put('/:id/dish', express.json({ limit: '1kb' }), wrap(async (req, res) => {
+  const id = Number(req.params.id) || 0;
+  const dish = Number(req.body?.dish);
+  if (!Number.isInteger(dish) || dish < 1 || dish > 50) throw fail(400, 'Plato no válido.');
+  const [[o]] = await pool.execute('SELECT status, ready_dishes AS v FROM orders WHERE id = ?', [id]);
+  if (!o) throw fail(404, 'Pedido no encontrado.');
+  if (o.status === 'delivered' || o.status === 'cancelled') throw fail(400, 'Este pedido ya está cerrado.');
+  const set = new Set(parseDishes(o.v));
+  if (req.body.ready) set.add(dish);
+  else set.delete(dish);
+  const v = [...set].sort((a, b) => a - b).join(',') || null;
+  await pool.execute('UPDATE orders SET ready_dishes = ? WHERE id = ?', [v, id]);
+  res.json({ ok: true, readyDishes: [...set] });
 }));
 
 /** POST /api/admin/orders/:id/courier — enlace nuevo para el repartidor (el anterior deja de servir). */

@@ -1,0 +1,503 @@
+// "Tu pedido": una sola lista para el mismo cliente con varios platos del Bufé, bowls Nikkei y cosas sueltas
+// (bebidas, entradas, acompañamientos). La comparten las dos escenas: al pasar de una a otra no se pierde nada.
+//
+// Cada escena (página) arma UN plato a la vez ("el que está en la caja"). Al terminarlo, o al cambiar de escena,
+// ese plato pasa a la lista y se puede seguir con otro. Desde la lista se edita o se quita cualquiera.
+import './pedido.css';
+
+const KEY = 'pp_pedido';
+const ACTION_KEY = 'pp_accion';
+const PAGES = { bufe: '/', nikkei: '/nikkei.html' };
+const KIND = { bufe: 'Plato', nikkei: 'Bowl' };
+const MAX_DISHES = 12;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
+const round2 = (n) => Math.round(n * 100) / 100;
+
+let page = 'bufe';
+let adapter = null;
+let toast = () => {};
+let data = read();
+let uid = Date.now();
+let pill = null;
+let panel = null;
+let askEl = null;
+let allEl = null; // "Todo S/ X" en la barra de la escena
+let mbar = null; // barra fija abajo en el celular
+let askTimer = null;
+
+function read() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || '{}');
+    return {
+      dishes: Array.isArray(d.dishes) ? d.dishes : [],
+      loose: d.loose && typeof d.loose === 'object' ? d.loose : {},
+      drafts: d.drafts && typeof d.drafts === 'object' ? d.drafts : {},
+    };
+  } catch {
+    return { dishes: [], loose: {}, drafts: {} };
+  }
+}
+let lastSaved = '';
+let remote = false; // aplicando un cambio que hizo otra pestaña: no se vuelve a guardar (evita el eco)
+function write() {
+  const json = JSON.stringify(data);
+  if (!remote && json !== lastSaved) {
+    localStorage.setItem(KEY, json);
+    lastSaved = json;
+  }
+  paintPill();
+  if (panel?.classList.contains('show')) paintPanel();
+}
+// Otra pestaña cambió el pedido: se toma su lista y lo suelto, pero esta pestaña conserva su plato en la caja
+window.addEventListener('storage', (e) => {
+  if (e.key !== KEY || e.newValue === lastSaved) return;
+  const mine = data.drafts[page];
+  data = read();
+  data.drafts[page] = mine;
+  lastSaved = e.newValue || '';
+  remote = true;
+  try {
+    adapter?.onLooseChange?.(looseOf(page));
+  } finally {
+    remote = false;
+  }
+  paintPill();
+});
+
+// ------------------------------------------------------------
+// Datos
+// ------------------------------------------------------------
+/** Platos guardados con su título ("Plato 1", "Bowl 2"…) numerados por tipo. */
+export function dishes() {
+  const n = { bufe: 0, nikkei: 0 };
+  return data.dishes.map((d) => ({ ...d, title: `${KIND[d.type]} ${++n[d.type]}` }));
+}
+const countOf = (type) => data.dishes.filter((d) => d.type === type).length;
+/** Título del plato que está en la caja ahora. */
+export const draftTitle = (type = page) => `${KIND[type]} ${countOf(type) + 1}`;
+
+/** Lo suelto de una escena como { id: cantidad } (bufe: extras · nikkei: bebidas y acompañamientos). */
+export function looseOf(src, kind = null) {
+  const out = {};
+  for (const [k, v] of Object.entries(data.loose)) if (v.src === src && (!kind || v.kind === kind) && v.qty > 0) out[v.id] = v.qty;
+  return out;
+}
+export function setLoose(src, kind, id, qty, name, price) {
+  const k = `${src}:${kind}:${id}`;
+  if (qty > 0) data.loose[k] = { src, kind, id, qty, name, price };
+  else delete data.loose[k];
+  write();
+}
+const looseList = () => Object.values(data.loose).filter((v) => v.qty > 0);
+export const looseCount = () => looseList().reduce((s, v) => s + v.qty, 0);
+
+/** Porciones del Bufé que ya están en otros platos de la lista (para no pasarse del stock). */
+export function reservedPortions(itemId) {
+  let n = 0;
+  for (const d of data.dishes) if (d.type === 'bufe') n += d.data.portions.filter((p) => p.itemId === itemId).length;
+  return n;
+}
+
+const currentDraft = () => adapter?.draft() || null;
+
+export function subtotal() {
+  const d = currentDraft();
+  return round2(
+    data.dishes.reduce((s, x) => s + x.price, 0) + (d && !d.empty ? d.price : 0) + looseList().reduce((s, v) => s + v.qty * v.price, 0),
+  );
+}
+export function itemCount() {
+  const d = currentDraft();
+  return data.dishes.length + (d && !d.empty ? 1 : 0) + looseCount();
+}
+export const isEmpty = () => itemCount() === 0;
+
+/** Guarda el plato de la caja en la lista. Devuelve su título o null si no estaba listo. */
+export function commitDraft({ silent = false } = {}) {
+  const d = currentDraft();
+  if (!d || d.empty) return null;
+  if (!d.valid) {
+    if (!silent) toast(d.why || 'Ese plato aún no está listo.');
+    return null;
+  }
+  if (data.dishes.length >= MAX_DISHES) {
+    if (!silent) toast(`Máximo ${MAX_DISHES} platos por pedido.`);
+    return null;
+  }
+  const title = draftTitle(page);
+  data.dishes.push({ uid: uid++, type: page, data: d.data, sub: d.sub, lines: d.lines, price: d.price });
+  data.drafts[page] = null;
+  write();
+  bump();
+  return title;
+}
+
+/** Llamar en cada render de la escena: recuerda el plato de la caja (por si recarga) y lo suelto. */
+export function sync() {
+  if (!adapter) return;
+  const d = currentDraft();
+  if (!d) return; // la escena todavía está cargando: no pisar lo guardado
+  data.drafts[page] = d.empty ? null : { ...d, data: d.data };
+  const own = adapter.ownLoose?.() || [];
+  const kinds = adapter.looseKinds || [];
+  for (const k of Object.keys(data.loose)) if (data.loose[k].src === page && kinds.includes(data.loose[k].kind)) delete data.loose[k];
+  for (const o of own) if (o.qty > 0) data.loose[`${page}:${o.kind}:${o.id}`] = { src: page, ...o };
+  write();
+}
+export const savedDraft = () => data.drafts[page]?.data || null;
+
+export function clear() {
+  data = { dishes: [], loose: {}, drafts: {} };
+  write();
+}
+
+// Datos para el servidor (recalcula todo con sus precios)
+function dishPayload(d) {
+  if (d.type === 'bufe') {
+    return { type: 'bufe', plateId: d.plateId, portions: d.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })), cremas: d.cremas.map((c) => c.id), deco: d.deco || [] };
+  }
+  return { type: 'nikkei', hasRice: d.hasRice, piles: d.piles.map((p) => p.id), sauces: d.sauces.map((s) => s.id), sideId: d.sideId ?? null, deco: d.deco || [] };
+}
+export function payload() {
+  const d = currentDraft();
+  const list = data.dishes.map((x) => x.data);
+  if (d && !d.empty && d.valid) list.push(d.data);
+  return {
+    kind: 'pedido',
+    dishes: list.map(dishPayload),
+    extras: looseOf('bufe', 'extra'),
+    sides: looseOf('nikkei', 'side'),
+    drinks: looseOf('nikkei', 'drink'),
+  };
+}
+/** ¿El plato de la caja tiene algo pero no se puede pedir? (ej. bowl sin arroz) */
+export function draftProblem() {
+  const d = currentDraft();
+  return d && !d.empty && !d.valid ? d.why || 'Termina el plato de la caja o quítalo.' : null;
+}
+
+/** Líneas para la boleta: cada plato con su detalle y lo suelto al final. */
+export function receiptGroups() {
+  const groups = dishes().map((d) => ({ title: `${d.title} · ${d.sub}`, price: d.price, lines: d.lines }));
+  const cur = currentDraft();
+  if (cur && !cur.empty) groups.push({ title: `${draftTitle(page)} · ${cur.sub}`, price: cur.price, lines: cur.lines, current: true });
+  const loose = looseList();
+  if (loose.length) {
+    groups.push({
+      title: 'Para la mesa',
+      price: round2(loose.reduce((s, v) => s + v.qty * v.price, 0)),
+      lines: loose.map((v) => `${v.name}${v.qty > 1 ? ` ×${v.qty}` : ''}`),
+      loose: true,
+    });
+  }
+  return groups;
+}
+
+// ------------------------------------------------------------
+// Pasar de una escena a la otra (Bufé ↔ Nikkei) sin perder el pedido
+// ------------------------------------------------------------
+/** Va a la otra escena; si se pasa una acción, la otra escena la hace al abrir (ej. servir lomo saltado). */
+export function goTo(target, action = null) {
+  if (target === page) return;
+  const t = commitDraft({ silent: true });
+  if (action) sessionStorage.setItem(ACTION_KEY, JSON.stringify({ ...action, page: target, saved: t }));
+  else if (t) sessionStorage.setItem(ACTION_KEY, JSON.stringify({ page: target, saved: t }));
+  location.href = PAGES[target];
+}
+/** La acción pendiente para esta escena (se lee una vez). */
+export function takeAction() {
+  try {
+    const a = JSON.parse(sessionStorage.getItem(ACTION_KEY) || 'null');
+    if (a?.page !== page) return null;
+    sessionStorage.removeItem(ACTION_KEY);
+    return a;
+  } catch {
+    return null;
+  }
+}
+/** Saca un plato de la lista para editarlo en esta escena. */
+export function takeDish(dishUid) {
+  const i = data.dishes.findIndex((d) => d.uid === dishUid);
+  if (i < 0) return null;
+  const [d] = data.dishes.splice(i, 1);
+  write();
+  return d;
+}
+
+// ------------------------------------------------------------
+// Aviso con botones (ej. "Tu plato está lleno")
+// ------------------------------------------------------------
+export function ask(html, actions) {
+  clearTimeout(askTimer);
+  askEl.innerHTML = `<p>${html}</p><div class="pd-ask-acts">${actions
+    .map((a, i) => `<button type="button" class="${i === 0 ? 'pri' : ''}" data-i="${i}">${esc(a.label)}</button>`)
+    .join('')}</div><button type="button" class="pd-ask-x" aria-label="Cerrar">×</button>`;
+  askEl.hidden = false;
+  requestAnimationFrame(() => askEl.classList.add('show'));
+  askEl.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    hideAsk();
+    if (b.dataset.i != null) actions[Number(b.dataset.i)].run();
+  };
+  askEl.querySelector('.pri')?.focus({ preventScroll: true });
+  askTimer = setTimeout(hideAsk, 12000);
+}
+function hideAsk() {
+  clearTimeout(askTimer);
+  askEl.classList.remove('show');
+  setTimeout(() => (askEl.hidden = true), 200);
+}
+
+// ------------------------------------------------------------
+// Botón "Tu pedido" y panel con la lista
+// ------------------------------------------------------------
+function bump() {
+  pill.classList.remove('bump');
+  void pill.offsetWidth;
+  pill.classList.add('bump');
+}
+function paintPill() {
+  if (!pill) return;
+  const n = itemCount();
+  pill.querySelector('.pd-n').textContent = String(n);
+  pill.querySelector('.pd-n').hidden = n === 0;
+  pill.querySelector('.pd-sum').textContent = n ? soles(subtotal()) : '';
+  pill.setAttribute('aria-label', n ? `Tu pedido: ${n} cosas, ${soles(subtotal())}` : 'Tu pedido está vacío');
+  // La barra de la escena muestra el plato de la caja; si hay más cosas, también el total de todo
+  const d = currentDraft();
+  const others = round2(subtotal() - (d && !d.empty ? d.price : 0));
+  if (allEl) {
+    allEl.hidden = others <= 0;
+    allEl.innerHTML = `<small>Todo</small><b>${soles(subtotal())}</b>`;
+    allEl.setAttribute('aria-label', `Total de todo tu pedido: ${soles(subtotal())}. Ver tu pedido`);
+  }
+  if (mbar) {
+    mbar.hidden = n === 0;
+    mbar.querySelector('.mb-n').textContent = `${n} ${n === 1 ? 'cosa' : 'cosas'}`;
+    mbar.querySelector('.mb-sum').textContent = soles(subtotal());
+  }
+}
+function payNow() {
+  const problem = draftProblem();
+  if (problem) return toast(problem);
+  if (panel.classList.contains('show')) closePanel();
+  adapter?.pay?.();
+}
+
+export function openPanel() {
+  paintPanel();
+  panel.hidden = false;
+  requestAnimationFrame(() => panel.classList.add('show'));
+  setTimeout(() => panel.querySelector('.pd-close').focus(), 60);
+}
+function closePanel() {
+  panel.classList.remove('show');
+  setTimeout(() => (panel.hidden = true), 220);
+  pill.focus({ preventScroll: true });
+}
+
+function paintPanel() {
+  const list = dishes();
+  const cur = currentDraft();
+  const loose = looseList();
+  const row = (d, i) => `<li class="pd-dish" data-uid="${d.uid}">
+      <span class="pd-ico" aria-hidden="true">${d.type === 'bufe' ? '🍛' : '🥗'}</span>
+      <div class="pd-txt"><strong>${esc(d.title)} <small>· ${esc(d.sub)}</small></strong><span>${esc(d.lines.join(' · '))}</span></div>
+      <span class="pd-price">${soles(d.price)}</span>
+      <div class="pd-acts"><button type="button" data-edit="${d.uid}">Editar</button><button type="button" class="del" data-del="${d.uid}" aria-label="Quitar ${esc(d.title)}">Quitar</button></div>
+    </li>`;
+  const curRow =
+    cur && !cur.empty
+      ? `<li class="pd-dish now">
+      <span class="pd-ico" aria-hidden="true">${page === 'bufe' ? '🍛' : '🥗'}</span>
+      <div class="pd-txt"><strong>${esc(draftTitle())} <small>· en la caja ahora</small></strong><span>${esc(cur.lines.join(' · ') || cur.sub)}</span>
+      ${cur.valid ? '' : `<em>${esc(cur.why || '')}</em>`}</div>
+      <span class="pd-price">${soles(cur.price)}</span>
+      <div class="pd-acts"><button type="button" data-close-dish ${cur.valid ? '' : 'disabled'}>Listo, guardar</button></div>
+    </li>`
+      : '';
+  const looseHtml = loose.length
+    ? `<h3>Para la mesa</h3><ul class="pd-loose">${loose
+        .map(
+          (v) => `<li data-k="${esc(`${v.src}:${v.kind}:${v.id}`)}"><span>${esc(v.name)}</span>
+          <div class="pd-qty"><button type="button" data-q="-1" aria-label="Quitar uno de ${esc(v.name)}">−</button><b>${v.qty}</b><button type="button" data-q="1" aria-label="Agregar otro ${esc(v.name)}">+</button></div>
+          <span class="pd-price">${soles(v.qty * v.price)}</span></li>`,
+        )
+        .join('')}</ul>`
+    : '';
+  const other = Object.entries(data.drafts).find(([p, d]) => p !== page && d && !d.empty);
+  const otherRow = other
+    ? `<li class="pd-dish now"><span class="pd-ico" aria-hidden="true">${other[0] === 'bufe' ? '🍛' : '🥗'}</span>
+        <div class="pd-txt"><strong>${esc(draftTitle(other[0]))} <small>· sin terminar en ${other[0] === 'bufe' ? 'el Bufé' : 'Nikkei'}</small></strong>
+        <span>${esc(other[1].lines.join(' · '))}</span><em>${esc(other[1].why || '')}</em></div>
+        <span class="pd-price"></span>
+        <div class="pd-acts"><button type="button" data-more="${other[0]}">Ir a terminarlo</button><button type="button" class="del" data-drop="${other[0]}">Quitar</button></div></li>`
+    : '';
+  const empty = !list.length && !curRow && !loose.length && !otherRow;
+  panel.querySelector('.pd-body').innerHTML = empty
+    ? '<p class="pd-empty">Tu pedido está vacío.<br />Arma un plato del Bufé criollo o un bowl Nikkei: puedes pedir varios en la misma lista.</p>'
+    : `${list.length || curRow || otherRow ? `<h3>Platos y bowls</h3><ul class="pd-dishes">${list.map(row).join('')}${curRow}${otherRow}</ul>` : ''}${looseHtml}`;
+  panel.querySelector('.pd-total strong').textContent = soles(subtotal());
+  panel.querySelector('.pd-total span').textContent = empty ? 'Subtotal' : `Subtotal · ${itemCount()} cosa${itemCount() === 1 ? '' : 's'}`;
+  panel.querySelector('.pd-pay').disabled = empty;
+}
+
+function onPanelClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.classList.contains('pd-close')) return closePanel();
+  if (b.dataset.del) {
+    const d = dishes().find((x) => x.uid === Number(b.dataset.del));
+    takeDish(Number(b.dataset.del));
+    adapter?.onListChange?.();
+    toast(`${d?.title || 'Plato'} quitado del pedido.`);
+    return;
+  }
+  if (b.dataset.drop) {
+    data.drafts[b.dataset.drop] = null;
+    write();
+    return;
+  }
+  if (b.dataset.edit) {
+    const d = data.dishes.find((x) => x.uid === Number(b.dataset.edit));
+    if (!d) return;
+    closePanel();
+    if (d.type === page) {
+      const saved = commitDraft({ silent: true });
+      takeDish(d.uid);
+      adapter.load(d.data);
+      toast(saved ? `${saved} guardado. Editando el otro plato.` : 'Edítalo en la caja y vuelve a guardarlo.');
+    } else goTo(d.type, { act: 'edit', uid: d.uid });
+    return;
+  }
+  if (b.hasAttribute('data-close-dish')) {
+    const t = commitDraft();
+    if (t) {
+      adapter.load(null);
+      toast(`${t} guardado en tu pedido.`);
+    }
+    return;
+  }
+  if (b.dataset.q) {
+    const k = b.closest('li').dataset.k;
+    const v = data.loose[k];
+    if (!v) return;
+    const q = Math.max(0, Math.min(20, v.qty + Number(b.dataset.q)));
+    setLoose(v.src, v.kind, v.id, q, v.name, v.price);
+    if (v.src === page) adapter?.onLooseChange?.(looseOf(page));
+    return;
+  }
+  if (b.dataset.more) {
+    closePanel();
+    if (b.dataset.more === page) {
+      const t = commitDraft();
+      const cur = currentDraft();
+      if (t || !cur || cur.empty) {
+        adapter.load(null);
+        if (t) toast(`${t} guardado. ¡Arma el siguiente!`);
+      }
+    } else goTo(b.dataset.more);
+    return;
+  }
+  if (b.classList.contains('pd-pay')) payNow();
+}
+
+/**
+ * adapter: {
+ *   draft(): { empty, valid, why, data, sub, lines: [texto], price } — el plato que está en la caja
+ *   load(data | null): pone ese plato en la caja (null = caja vacía)
+ *   looseKinds: ['extra'] — tipos de cosas sueltas que maneja esta escena
+ *   ownLoose(): [{ kind, id, qty, name, price }] — lo suelto que maneja esta escena
+ *   onLooseChange(map): la lista cambió lo suelto de esta escena
+ *   onListChange(): se quitó un plato (el stock de las bandejas cambia)
+ *   pay(): abrir el pago
+ * }
+ */
+export function initPedido(opts) {
+  page = opts.page;
+  adapter = opts.adapter;
+  toast = opts.toast || toast;
+
+  pill = document.createElement('button');
+  pill.type = 'button';
+  pill.id = 'pedido-btn';
+  pill.innerHTML = '<span aria-hidden="true">🧾</span><span class="pd-lbl">Tu pedido</span><b class="pd-n" hidden>0</b><span class="pd-sum"></span>';
+  pill.addEventListener('click', openPanel);
+  const userBtn = document.getElementById('user-btn');
+  if (userBtn) userBtn.before(pill);
+  else document.body.appendChild(pill);
+
+  const total = document.getElementById('total-display');
+  if (total) {
+    allEl = document.createElement('button');
+    allEl.type = 'button';
+    allEl.id = 'pd-all';
+    allEl.hidden = true;
+    allEl.title = 'Total de todo tu pedido (toca para verlo)';
+    allEl.addEventListener('click', openPanel);
+    total.after(allEl);
+    total.title = 'Lo que llevas en este plato';
+  }
+
+  mbar = document.createElement('div');
+  mbar.id = 'pedido-mbar';
+  mbar.hidden = true;
+  mbar.innerHTML = `<button type="button" class="mb-open" aria-label="Ver tu pedido"><span aria-hidden="true">🧾</span><span class="mb-txt"><span class="mb-n">0 cosas</span><b class="mb-sum">S/ 0.00</b></span><span class="mb-see">Ver</span></button>
+    <button type="button" class="mb-pay">Pagar →</button>`;
+  mbar.querySelector('.mb-open').addEventListener('click', openPanel);
+  mbar.querySelector('.mb-pay').addEventListener('click', payNow);
+  document.body.appendChild(mbar);
+
+  panel = document.createElement('div');
+  panel.id = 'pedido-panel';
+  panel.hidden = true;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'pd-title');
+  panel.innerHTML = `<div class="pd-card">
+      <header><h2 id="pd-title">Tu pedido</h2><button type="button" class="pd-close" aria-label="Cerrar">×</button></header>
+      <div class="pd-body"></div>
+      <div class="pd-more">
+        <button type="button" data-more="bufe">+ Otro plato criollo</button>
+        <button type="button" data-more="nikkei">+ Otro bowl Nikkei</button>
+      </div>
+      <footer><span class="pd-total"><span>Subtotal</span><strong>S/ 0.00</strong></span><button type="button" class="pd-pay">Pagar todo →</button></footer>
+    </div>`;
+  panel.addEventListener('click', (e) => (e.target === panel ? closePanel() : onPanelClick(e)));
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && panel.classList.contains('show') && closePanel());
+  document.body.appendChild(panel);
+
+  askEl = document.createElement('div');
+  askEl.id = 'pedido-ask';
+  askEl.hidden = true;
+  askEl.setAttribute('role', 'alertdialog');
+  document.body.appendChild(askEl);
+
+  // Los enlaces a la otra escena guardan antes el plato de la caja
+  document.addEventListener(
+    'click',
+    (e) => {
+      const a = e.target.closest('a[href]');
+      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin) return;
+      const target = Object.entries(PAGES).find(([, p]) => p === url.pathname || (p === '/' && url.pathname === '/index.html'))?.[0];
+      if (!target || target === page) return;
+      e.preventDefault();
+      goTo(target);
+    },
+    true,
+  );
+  // Lo que quedó armado en la otra escena (por ejemplo, el cliente volvió con el botón "atrás") pasa a la lista
+  for (const [p, d] of Object.entries(data.drafts)) {
+    if (p === page || !d || !d.valid || data.dishes.length >= MAX_DISHES) continue;
+    const title = draftTitle(p);
+    data.dishes.push({ uid: uid++, type: p, data: d.data, sub: d.sub, lines: d.lines, price: d.price });
+    data.drafts[p] = null;
+    setTimeout(() => toast(`Tu ${title} quedó guardado en 🧾 Tu pedido.`), 900);
+  }
+  write();
+}

@@ -73,6 +73,15 @@ try {
     ['menu_items', 'level_medio', 'VARCHAR(200) NULL AFTER levels'],
     ['menu_items', 'level_poco', 'VARCHAR(200) NULL AFTER level_medio'],
     ['menu_items', 'level_vacio', 'VARCHAR(200) NULL AFTER level_poco'],
+    ['menu_items', 'badge', 'VARCHAR(20) NULL AFTER level_vacio'],
+    ['order_items', 'dish', 'TINYINT UNSIGNED NULL AFTER order_id'],
+    ['orders', 'ready_dishes', 'VARCHAR(60) NULL AFTER rated_at'],
+    ['orders', 'payment_method', "VARCHAR(10) NOT NULL DEFAULT 'cash' AFTER tip_amount"],
+    ['orders', 'coupon_code', 'VARCHAR(20) NULL AFTER payment_method'],
+    ['orders', 'discount', 'DECIMAL(10, 2) NOT NULL DEFAULT 0 AFTER coupon_code'],
+    ['orders', 'rating', 'TINYINT UNSIGNED NULL AFTER track_hash'],
+    ['orders', 'rating_comment', 'VARCHAR(300) NULL AFTER rating'],
+    ['orders', 'rated_at', 'DATETIME NULL AFTER rating_comment'],
   ];
   for (const [table, col, def] of addCols) {
     if (!(await columnInfo(table, col))) {

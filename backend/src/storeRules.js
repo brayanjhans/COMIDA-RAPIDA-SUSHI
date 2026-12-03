@@ -1,0 +1,155 @@
+// Reglas puras de la tienda: horario de atención, pausa, formas de pago y cupones.
+// Todo se calcula en hora de Lima, aunque el servidor esté en otra zona.
+
+export const TIME_ZONE = 'America/Lima';
+export const DAYS = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
+export const DAY_NAMES = { dom: 'domingo', lun: 'lunes', mar: 'martes', mie: 'miércoles', jue: 'jueves', vie: 'viernes', sab: 'sábado' };
+
+/** Horario por defecto: todos los días de 11:00 a 22:00. */
+export const DEFAULT_HOURS = Object.fromEntries(DAYS.map((d) => [d, { open: '11:00', close: '22:00', closed: false }]));
+
+/** Formas de pago. Todas se cobran al entregar o recoger (el pago en línea se suma cuando haya pasarela). */
+export const PAYMENT_METHODS = {
+  cash: 'Efectivo',
+  yape: 'Yape / Plin',
+  card: 'Tarjeta (POS al entregar)',
+};
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+
+/** Limpia el horario que manda el panel. Devuelve { ok, value } o { ok: false, error }. */
+export function normalizeHours(input) {
+  if (!input || typeof input !== 'object') return { ok: false, error: 'Horario no válido.' };
+  const out = {};
+  for (const d of DAYS) {
+    const v = input[d] || {};
+    const closed = Boolean(v.closed);
+    const open = String(v.open || '');
+    const close = String(v.close || '');
+    if (!closed) {
+      if (!HHMM.test(open) || !HHMM.test(close)) return { ok: false, error: `Revisa la hora del ${DAY_NAMES[d]} (formato 09:30).` };
+      if (open === close) return { ok: false, error: `El ${DAY_NAMES[d]} abre y cierra a la misma hora.` };
+    }
+    out[d] = { open: HHMM.test(open) ? open : '11:00', close: HHMM.test(close) ? close : '22:00', closed };
+  }
+  return { ok: true, value: out };
+}
+
+/** Día de la semana y minutos desde medianoche en Lima. */
+export function limaClock(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value]),
+  );
+  const day = { Sun: 'dom', Mon: 'lun', Tue: 'mar', Wed: 'mie', Thu: 'jue', Fri: 'vie', Sat: 'sab' }[parts.weekday];
+  return { day, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+
+/** ¿Está abierto ese día a esa hora? Soporta horarios que pasan la medianoche (18:00 → 02:00). */
+function openAt(hours, day, minutes) {
+  const h = hours[day];
+  const prev = hours[DAYS[(DAYS.indexOf(day) + 6) % 7]];
+  // Lo que quedó de ayer después de medianoche
+  if (prev && !prev.closed && toMin(prev.close) < toMin(prev.open) && minutes < toMin(prev.close)) return true;
+  if (!h || h.closed) return false;
+  const o = toMin(h.open);
+  const c = toMin(h.close);
+  return c > o ? minutes >= o && minutes < c : minutes >= o;
+}
+
+/** Próxima apertura en texto ("hoy a las 11:00", "mañana a las 11:00", "el lunes a las 11:00"). */
+function nextOpening(hours, day, minutes) {
+  const i = DAYS.indexOf(day);
+  for (let k = 0; k < 8; k++) {
+    const d = DAYS[(i + k) % 7];
+    const h = hours[d];
+    if (!h || h.closed) continue;
+    if (k === 0 && toMin(h.open) <= minutes) continue;
+    const when = k === 0 ? 'hoy' : k === 1 ? 'mañana' : `el ${DAY_NAMES[d]}`;
+    return `${when} a las ${h.open}`;
+  }
+  return null;
+}
+
+/**
+ * Estado de la tienda para los clientes.
+ * settings: { hours, paused, pauseMessage }
+ * → { open, reason: 'open'|'paused'|'closed', message, nextOpen }
+ */
+export function storeStatus(settings, now = new Date()) {
+  const hours = settings.hours || DEFAULT_HOURS;
+  if (settings.paused) {
+    return {
+      open: false,
+      reason: 'paused',
+      message: settings.pauseMessage?.trim() || 'Estamos con muchos pedidos. Volvemos a atender en unos minutos.',
+      nextOpen: null,
+    };
+  }
+  const { day, minutes } = limaClock(now);
+  if (openAt(hours, day, minutes)) {
+    const h = hours[day];
+    return { open: true, reason: 'open', message: h && !h.closed ? `Abierto hasta las ${h.close}` : 'Abierto', nextOpen: null };
+  }
+  const nextOpen = nextOpening(hours, day, minutes);
+  return { open: false, reason: 'closed', message: nextOpen ? `Cerrado ahora. Abrimos ${nextOpen}.` : 'Cerrado por ahora.', nextOpen };
+}
+
+// ------------------------------------------------------------
+// Cupones
+// ------------------------------------------------------------
+export const COUPON_RE = /^[A-Z0-9]{3,20}$/;
+export const cleanCode = (s) => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** Valida un cupón nuevo del panel. Devuelve { ok, value } o { ok: false, error }. */
+export function normalizeCoupon(body) {
+  const code = cleanCode(body.code);
+  if (!COUPON_RE.test(code)) return { ok: false, error: 'El código lleva de 3 a 20 letras o números, sin espacios.' };
+  const kind = body.kind === 'amount' ? 'amount' : 'pct';
+  const value = Number(body.value);
+  if (!Number.isFinite(value) || value <= 0) return { ok: false, error: 'Escribe cuánto descuenta.' };
+  if (kind === 'pct' && value > 90) return { ok: false, error: 'El porcentaje máximo es 90%.' };
+  if (kind === 'amount' && value > 500) return { ok: false, error: 'El descuento máximo es S/ 500.' };
+  const minSubtotal = body.minSubtotal === '' || body.minSubtotal == null ? 0 : Number(body.minSubtotal);
+  if (!Number.isFinite(minSubtotal) || minSubtotal < 0) return { ok: false, error: 'Compra mínima no válida.' };
+  const maxUses = body.maxUses === '' || body.maxUses == null ? null : Math.floor(Number(body.maxUses));
+  if (maxUses != null && (!Number.isFinite(maxUses) || maxUses < 1)) return { ok: false, error: 'Usos máximos no válidos.' };
+  let expiresAt = null;
+  if (body.expiresAt) {
+    const d = new Date(`${body.expiresAt}T23:59:59-05:00`);
+    if (Number.isNaN(d.getTime())) return { ok: false, error: 'Fecha de vencimiento no válida.' };
+    expiresAt = d;
+  }
+  return { ok: true, value: { code, kind, value: round2(value), minSubtotal: round2(minSubtotal), maxUses, expiresAt, active: body.active !== false } };
+}
+
+/**
+ * Descuento de un cupón sobre el subtotal (no toca delivery ni propina).
+ * coupon: { code, kind, value, minSubtotal, maxUses, uses, expiresAt, active } | null
+ * → { ok, discount, label } o { ok: false, error }
+ */
+export function couponDiscount(coupon, subtotal, now = new Date()) {
+  if (!coupon || !coupon.active) return { ok: false, error: 'Ese cupón no existe.' };
+  if (coupon.expiresAt && new Date(coupon.expiresAt) < now) return { ok: false, error: 'Ese cupón ya venció.' };
+  if (coupon.maxUses != null && coupon.uses >= coupon.maxUses) return { ok: false, error: 'Ese cupón ya se agotó.' };
+  const min = Number(coupon.minSubtotal) || 0;
+  if (subtotal < min) return { ok: false, error: `Ese cupón es para compras desde S/ ${min.toFixed(2)}.` };
+  const v = Number(coupon.value);
+  const raw = coupon.kind === 'amount' ? v : (subtotal * v) / 100;
+  const discount = round2(Math.min(raw, subtotal));
+  const label = coupon.kind === 'amount' ? `S/ ${v.toFixed(2)} de descuento` : `${v}% de descuento`;
+  return { ok: true, discount, label };
+}
+
+// ------------------------------------------------------------
+// Calificación del pedido
+// ------------------------------------------------------------
+export function normalizeRating(body) {
+  const stars = Math.round(Number(body?.stars));
+  if (!(stars >= 1 && stars <= 5)) return { ok: false, error: 'Elige de 1 a 5 estrellas.' };
+  const comment = typeof body.comment === 'string' ? body.comment.trim().replace(/\s+/g, ' ').slice(0, 300) : '';
+  return { ok: true, value: { stars, comment: comment || null } };
+}

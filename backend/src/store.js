@@ -1,0 +1,309 @@
+// Tienda: horario y pausa, formas de pago, cupones, reportes y ayuda con contraseñas.
+// storeRouter (público, /api/store) y storeAdminRouter (panel, /api/admin/store).
+import express from 'express';
+import { pool } from './db.js';
+import { dayRange } from './orderRules.js';
+import { prepMinutes, STORES } from './deliveryRules.js';
+import { ALLOWED_TIPS, DELIVERY_FEE } from './menu.js';
+import {
+  cleanCode,
+  couponDiscount,
+  DEFAULT_HOURS,
+  normalizeCoupon,
+  normalizeHours,
+  PAYMENT_METHODS,
+  storeStatus,
+} from './storeRules.js';
+import { createHash, randomBytes } from 'node:crypto';
+
+// (no se importa de tracking.js para no crear un ciclo accounts → store → tracking → accounts)
+const sha256Hex = (s) => createHash('sha256').update(String(s)).digest('hex');
+function newToken() {
+  const token = randomBytes(16).toString('hex');
+  return { token, hash: sha256Hex(token) };
+}
+
+const wrap = (fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (err) {
+    console.error('Tienda:', err.message);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'No se pudo completar. Intenta de nuevo.' });
+  }
+};
+const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+
+// ------------------------------------------------------------
+// Configuración (cache corto: la leen todos los pedidos)
+// ------------------------------------------------------------
+const DEFAULTS = {
+  hours: DEFAULT_HOURS,
+  paused: false,
+  pauseMessage: '',
+  payments: ['cash', 'yape', 'card'],
+  yapeNumber: '',
+  yapeName: '',
+  whatsapp: '',
+};
+let cache = null;
+let cacheAt = 0;
+
+export async function getSettings({ fresh = false } = {}) {
+  if (!fresh && cache && Date.now() - cacheAt < 10_000) return cache;
+  const [rows] = await pool.query('SELECT k, v FROM store_settings');
+  // Cada valor se guarda como { value } (mysql2 ya entrega el JSON convertido)
+  const read = (v) => {
+    const o = typeof v === 'string' ? JSON.parse(v) : v;
+    return o && typeof o === 'object' && 'value' in o ? o.value : o;
+  };
+  const saved = Object.fromEntries(rows.map((r) => [r.k, read(r.v)]));
+  cache = { ...DEFAULTS, ...saved };
+  cacheAt = Date.now();
+  return cache;
+}
+
+async function saveSettings(patch) {
+  for (const [k, v] of Object.entries(patch)) {
+    await pool.execute('INSERT INTO store_settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [k, JSON.stringify({ value: v })]);
+  }
+  cache = null;
+  return getSettings({ fresh: true });
+}
+
+const onlyDigits = (s, max) => String(s || '').replace(/\D/g, '').slice(0, max);
+
+/** Lo que ve el cliente: si está abierto, cómo pagar y a quién escribir. */
+export async function publicStore() {
+  const s = await getSettings();
+  return {
+    ...storeStatus(s),
+    hours: s.hours,
+    payments: s.payments.filter((p) => PAYMENT_METHODS[p]).map((id) => ({ id, label: PAYMENT_METHODS[id] })),
+    yape: s.yapeNumber ? { number: s.yapeNumber, name: s.yapeName || '' } : null,
+    whatsapp: s.whatsapp || '',
+    // Locales para recoger (con su ubicación y tiempo de cocina) y costos del pedido
+    stores: STORES.map((st) => ({
+      id: st.name,
+      name: st.name.replace(/^Poke Pal\s*—\s*/, '').replace(/\s*\(.*\)$/, ''),
+      prepMinutes: prepMinutes(st.name),
+      lat: st.lat,
+      lng: st.lng,
+    })),
+    deliveryFee: DELIVERY_FEE,
+    tips: ALLOWED_TIPS,
+  };
+}
+
+// ------------------------------------------------------------
+// Cupones
+// ------------------------------------------------------------
+const COUPON_COLS = `code, kind, value, min_subtotal AS minSubtotal, max_uses AS maxUses, uses, expires_at AS expiresAt, active`;
+
+export async function findCoupon(code) {
+  const c = cleanCode(code);
+  if (!c) return null;
+  const [[row]] = await pool.execute(`SELECT ${COUPON_COLS} FROM coupons WHERE code = ?`, [c]);
+  return row ? { ...row, value: Number(row.value), minSubtotal: Number(row.minSubtotal), active: Boolean(row.active) } : null;
+}
+
+/** Aplica el cupón al pedido ya validado (el total lo recalcula el servidor). */
+export async function applyCoupon(order, code) {
+  if (!code) return { ok: true };
+  const r = couponDiscount(await findCoupon(code), order.subtotal);
+  if (!r.ok) return r;
+  order.couponCode = cleanCode(code);
+  order.discount = r.discount;
+  order.total = Math.round((order.total - r.discount) * 100) / 100;
+  return r;
+}
+
+// ------------------------------------------------------------
+// Público: /api/store
+// ------------------------------------------------------------
+export const storeRouter = express.Router();
+
+storeRouter.get('/', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.json(await publicStore());
+}));
+
+// Revisa un cupón mientras el cliente lo escribe (el descuento real se calcula al hacer el pedido)
+const couponTries = new Map(); // ip -> { n, at }: evita probar códigos al azar
+storeRouter.post('/coupon', express.json({ limit: '1kb' }), wrap(async (req, res) => {
+  const t = couponTries.get(req.ip) || { n: 0, at: Date.now() };
+  if (Date.now() - t.at > 10 * 60_000) Object.assign(t, { n: 0, at: Date.now() });
+  if (++t.n > 30) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
+  couponTries.set(req.ip, t);
+  if (couponTries.size > 5000) couponTries.clear();
+  const subtotal = Number(req.body?.subtotal) || 0;
+  const r = couponDiscount(await findCoupon(req.body?.code), subtotal);
+  res.status(r.ok ? 200 : 400).json(r.ok ? { code: cleanCode(req.body.code), discount: r.discount, label: r.label } : { error: r.error });
+}));
+
+// ------------------------------------------------------------
+// Panel: /api/admin/store
+// ------------------------------------------------------------
+export const storeAdminRouter = express.Router();
+
+storeAdminRouter.get('/settings', wrap(async (req, res) => {
+  const s = await getSettings({ fresh: true });
+  res.json({ ...s, status: storeStatus(s), paymentLabels: PAYMENT_METHODS });
+}));
+
+storeAdminRouter.put('/settings', wrap(async (req, res) => {
+  const b = req.body || {};
+  const patch = {};
+  if ('hours' in b) {
+    const h = normalizeHours(b.hours);
+    if (!h.ok) throw bad(h.error);
+    patch.hours = h.value;
+  }
+  if ('paused' in b) patch.paused = Boolean(b.paused);
+  if ('pauseMessage' in b) patch.pauseMessage = String(b.pauseMessage || '').trim().slice(0, 140);
+  if ('payments' in b) {
+    const list = Array.isArray(b.payments) ? [...new Set(b.payments.filter((p) => PAYMENT_METHODS[p]))] : [];
+    if (!list.length) throw bad('Deja al menos una forma de pago.');
+    patch.payments = list;
+  }
+  if ('yapeNumber' in b) patch.yapeNumber = onlyDigits(b.yapeNumber, 9);
+  if ('yapeName' in b) patch.yapeName = String(b.yapeName || '').trim().slice(0, 60);
+  if ('whatsapp' in b) patch.whatsapp = onlyDigits(b.whatsapp, 15);
+  const s = await saveSettings(patch);
+  res.json({ ...s, status: storeStatus(s), paymentLabels: PAYMENT_METHODS });
+}));
+
+storeAdminRouter.get('/coupons', wrap(async (req, res) => {
+  const [rows] = await pool.query(`SELECT ${COUPON_COLS} FROM coupons ORDER BY active DESC, created_at DESC`);
+  res.json(rows.map((r) => ({ ...r, value: Number(r.value), minSubtotal: Number(r.minSubtotal), active: Boolean(r.active) })));
+}));
+
+storeAdminRouter.post('/coupons', wrap(async (req, res) => {
+  const c = normalizeCoupon(req.body || {});
+  if (!c.ok) throw bad(c.error);
+  const v = c.value;
+  try {
+    await pool.execute(
+      'INSERT INTO coupons (code, kind, value, min_subtotal, max_uses, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [v.code, v.kind, v.value, v.minSubtotal, v.maxUses, v.expiresAt, v.active ? 1 : 0],
+    );
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') throw bad('Ya existe un cupón con ese código.', 409);
+    throw err;
+  }
+  res.status(201).json(await findCoupon(v.code));
+}));
+
+storeAdminRouter.put('/coupons/:code/active', wrap(async (req, res) => {
+  const [r] = await pool.execute('UPDATE coupons SET active = ? WHERE code = ?', [req.body?.active ? 1 : 0, cleanCode(req.params.code)]);
+  if (!r.affectedRows) throw bad('Cupón no encontrado.', 404);
+  res.json(await findCoupon(req.params.code));
+}));
+
+storeAdminRouter.delete('/coupons/:code', wrap(async (req, res) => {
+  await pool.execute('DELETE FROM coupons WHERE code = ?', [cleanCode(req.params.code)]);
+  res.json({ ok: true });
+}));
+
+// ------------------------------------------------------------
+// Reportes: ventas entre dos fechas (sin pedidos cancelados)
+// ------------------------------------------------------------
+storeAdminRouter.get('/reports', wrap(async (req, res) => {
+  const from = dayRange(req.query.from);
+  const to = dayRange(req.query.to || req.query.from);
+  if (!from || !to || to.end <= from.start) throw bad('Elige un rango de fechas válido.');
+  if (to.end - from.start > 370 * 86_400_000) throw bad('El rango máximo es de un año.');
+  const range = [from.start, to.end];
+  const OK = "status <> 'cancelled' AND created_at >= ? AND created_at < ?";
+
+  const [[totals]] = await pool.execute(
+    `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS sales, COALESCE(SUM(discount), 0) AS discounts,
+            COALESCE(SUM(tip_amount), 0) AS tips, COALESCE(SUM(delivery_fee), 0) AS delivery,
+            SUM(delivery_mode = 'delivery') AS deliveries, AVG(rating) AS rating, COUNT(rating) AS ratings
+       FROM orders WHERE ${OK}`,
+    range,
+  );
+  const [[cancel]] = await pool.execute(
+    "SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled' AND created_at >= ? AND created_at < ?",
+    range,
+  );
+  const [byDay] = await pool.execute(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS orders, SUM(total) AS sales
+       FROM orders WHERE ${OK} GROUP BY day ORDER BY day`,
+    range,
+  );
+  const [byHour] = await pool.execute(`SELECT HOUR(created_at) AS hour, COUNT(*) AS orders FROM orders WHERE ${OK} GROUP BY hour ORDER BY hour`, range);
+  const [byPayment] = await pool.execute(
+    `SELECT payment_method AS method, COUNT(*) AS orders, SUM(total) AS sales FROM orders WHERE ${OK} GROUP BY method ORDER BY sales DESC`,
+    range,
+  );
+  const [top] = await pool.execute(
+    `SELECT i.item_name AS name, SUM(i.quantity) AS qty, SUM(i.quantity * i.unit_price) AS sales
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE o.status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ? AND i.item_type NOT IN ('plate', 'base')
+      GROUP BY i.item_name ORDER BY qty DESC LIMIT 10`,
+    range,
+  );
+  const [reviews] = await pool.execute(
+    `SELECT order_number AS number, customer_name AS name, rating, rating_comment AS comment, rated_at AS at
+       FROM orders WHERE rating IS NOT NULL AND created_at >= ? AND created_at < ? ORDER BY rated_at DESC LIMIT 20`,
+    range,
+  );
+  const n = (v) => Number(v || 0);
+  res.json({
+    from: req.query.from,
+    to: req.query.to || req.query.from,
+    totals: {
+      orders: n(totals.orders),
+      sales: n(totals.sales),
+      avgTicket: totals.orders ? n(totals.sales) / n(totals.orders) : 0,
+      discounts: n(totals.discounts),
+      tips: n(totals.tips),
+      delivery: n(totals.delivery),
+      deliveries: n(totals.deliveries),
+      cancelled: n(cancel.n),
+      rating: totals.rating == null ? null : Math.round(Number(totals.rating) * 10) / 10,
+      ratings: n(totals.ratings),
+    },
+    byDay: byDay.map((r) => ({ day: r.day, orders: n(r.orders), sales: n(r.sales) })),
+    byHour: byHour.map((r) => ({ hour: n(r.hour), orders: n(r.orders) })),
+    byPayment: byPayment.map((r) => ({ method: r.method, label: PAYMENT_METHODS[r.method] || r.method, orders: n(r.orders), sales: n(r.sales) })),
+    top: top.map((r) => ({ name: r.name, qty: n(r.qty), sales: n(r.sales) })),
+    reviews,
+  });
+}));
+
+// ------------------------------------------------------------
+// Clientes: buscar y crear un enlace para cambiar la contraseña (se manda por WhatsApp)
+// ------------------------------------------------------------
+storeAdminRouter.get('/customers', wrap(async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 40);
+  if (q.length < 2) return res.json([]);
+  const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
+  const [rows] = await pool.execute(
+    `SELECT c.id, c.username, c.name, c.phone, c.created_at AS createdAt,
+            (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders
+       FROM customers c WHERE c.username LIKE ? OR c.name LIKE ? OR c.phone LIKE ? ORDER BY c.name LIMIT 20`,
+    [like, like, like],
+  );
+  res.json(rows.map((r) => ({ ...r, orders: Number(r.orders) })));
+}));
+
+export const RESET_MINUTES = 60;
+storeAdminRouter.post('/customers/:id/reset', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const [[c]] = await pool.execute('SELECT id, username, name, phone FROM customers WHERE id = ?', [id]);
+  if (!c) throw bad('Cliente no encontrado.', 404);
+  const { token, hash } = newToken();
+  await pool.execute('DELETE FROM customer_resets WHERE customer_id = ? OR expires_at < NOW()', [id]);
+  await pool.execute(`INSERT INTO customer_resets (token_hash, customer_id, expires_at) VALUES (?, ?, NOW() + INTERVAL ${RESET_MINUTES} MINUTE)`, [hash, id]);
+  // El navegador del dueño arma el enlace completo con su dominio
+  res.json({ path: `/#clave=${token}`, minutes: RESET_MINUTES, customer: c });
+}));
+
+/** Cliente: cambia su contraseña con el enlace. Devuelve el id del cliente o lanza error. */
+export async function useResetToken(token, conn = pool) {
+  if (!/^[a-f0-9]{32}$/.test(String(token || ''))) throw bad('Este enlace no es válido.');
+  const [[row]] = await conn.execute('SELECT customer_id AS id FROM customer_resets WHERE token_hash = ? AND expires_at > NOW()', [sha256Hex(token)]);
+  if (!row) throw bad('Este enlace ya venció. Pide uno nuevo al local.');
+  return row.id;
+}

@@ -15,9 +15,14 @@ import {
   trayImage,
   zoneAt,
 } from './bufeLogic.js';
-import { authHeaders, getUser, initCuenta, onUserChange, openAccount, refreshUser } from './cuenta.js';
-import { initAddressPicker } from './direccion.js';
-import { initSeguimiento, mountTracker, openTracker, saveTracked, statusLabel } from './seguimiento.js';
+import { authHeaders, initCuenta, onUserChange } from './cuenta.js';
+import { initCheckout } from './checkout.js';
+import { initSeguimiento } from './seguimiento.js';
+import { initTienda } from './tienda.js';
+import { enteredBefore, markEntered } from './navegacion.js';
+import * as pedido from './pedido.js';
+import * as carta from './carta.js';
+import * as deco from './decoracion.js';
 
 const API = '/api';
 
@@ -80,20 +85,6 @@ const checkoutBtn = $('#checkout-btn');
 const backBuildBtn = $('#back-build-btn');
 const copyReceiptBtn = $('#copy-receipt-btn');
 const deliveryLabel = $('#delivery-label');
-const checkoutOverlay = $('#checkout-overlay');
-const checkoutCard = $('#checkout-card');
-const closeCheckoutBtn = $('#close-checkout');
-const coForm = $('#co-form');
-const coNameInput = $('#co-name');
-const coPhoneInput = $('#co-phone');
-const coLocLabel = $('#co-location-label');
-const coLocSelect = $('#co-location');
-const coErr = $('#co-err');
-const coTotalEl = $('#co-total');
-const placeOrderBtn = $('#place-order-btn');
-const orderNumEl = $('.order-num');
-const orderDetailEl = $('#order-detail');
-const anotherBtn = $('#another-btn');
 const howBtn = $('#how-btn');
 const howPopover = $('#how-popover');
 const drinksBadge = $('#drinks-badge');
@@ -139,9 +130,6 @@ function freshState(opened) {
     served: false,
     receiptOpen: false,
     deliveryMode: 'pickup',
-    tipPct: 0,
-    checkoutOpen: false,
-    confirmed: false,
   };
 }
 
@@ -154,6 +142,8 @@ const isMain = (item) => Boolean(catOf(item?.categoryId)?.main);
 const cremaCount = (id) => state.cremas.filter((c) => c.id === id).length;
 const currentPlate = () => (state.plateId ? idx.plates.get(state.plateId) : null);
 const deliveryFee = () => menu?.deliveryFee ?? 0;
+/** Porciones que quedan, contando las que ya están en otros platos de tu pedido. */
+const leftNow = (item) => Math.max(0, leftFor(item, state) - (item?.stockLeft == null ? 0 : pedido.reservedPortions(item.id)));
 
 // ------------------------------------------------------------
 // Sprites de las hojas compartidas (caja abierta y cerrada)
@@ -259,7 +249,7 @@ function animateMoney(el, target) {
   const from = prev.current;
   const start = performance.now();
   const tick = (now) => {
-    const t = Math.min(1, (now - start) / 450);
+    const t = Math.max(0, Math.min(1, (now - start) / 450));
     const val = from + (target - from) * (1 - Math.pow(1 - t, 3));
     el.textContent = formatSoles(val);
     const raf = t < 1 ? requestAnimationFrame(tick) : 0;
@@ -328,7 +318,7 @@ function itemButton({ item, cls, wrapCls, x, y, idxInGrid, animate, kind }) {
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !state.opened || state.receiptOpen) return;
     e.preventDefault();
-    if (leftFor(item, state) <= 0) {
+    if (leftNow(item) <= 0) {
       showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `Ya te serviste las últimas porciones de ${item.name}.`);
       return;
     }
@@ -545,8 +535,8 @@ function performUndo() {
 function syncBodyState() {
   let s = 'building';
   if (!state.opened) s = 'intro';
-  else if (state.confirmed) s = 'confirmed';
-  else if (state.checkoutOpen) s = 'checkout';
+  else if (checkout?.isConfirmed()) s = 'confirmed';
+  else if (checkout?.isOpen()) s = 'checkout';
   else if (state.receiptOpen) s = 'receipt';
   document.body.dataset.state = s;
 }
@@ -762,7 +752,7 @@ function renderExtras() {
 }
 
 function renderUI(newUid = null) {
-  if (!menu) return;
+  if (!menu || !idx) return;
   renderPlate(newUid);
   renderPotes();
   renderExtras();
@@ -808,16 +798,19 @@ function renderUI(newUid = null) {
   });
 
   animateMoney(totalDisplay, calcSubtotal(state, idx));
-  topBtn.disabled = !steps.canServe || state.receiptOpen;
+  // Con otros platos en tu pedido también se puede ir a pagar aunque la caja esté vacía
+  topBtn.disabled = !(steps.canServe || (!state.portions.length && pedido.itemCount() > 0)) || state.receiptOpen;
   surpriseBtn.disabled = state.receiptOpen;
   undoBtn.disabled = history.length === 0;
   const hasAnything = Boolean(state.plateId) || state.portions.length > 0 || state.cremas.length > 0 || Object.keys(state.extras).length > 0;
   clearBtn.disabled = !hasAnything || state.receiptOpen;
   if (!state.served) garnishLayer.innerHTML = '';
 
-  if (activeNavDrawer) renderNavPopover(activeNavDrawer);
+  deco.render();
+  carta.refresh();
   receiptEl.classList.toggle('show', state.receiptOpen);
   syncBodyState();
+  pedido.sync();
 }
 
 // ------------------------------------------------------------
@@ -848,7 +841,7 @@ function selectPlate(plateId, { silent = false } = {}) {
  */
 function paintStock(btn, item, isTray) {
   if (!item) return;
-  const left = leftFor(item, state);
+  const left = leftNow(item);
   const level = stockLevel(item, left === Infinity ? null : left);
   btn.dataset.level = level;
   btn.classList.toggle('sold-out', left <= 0);
@@ -868,7 +861,7 @@ function paintStock(btn, item, isTray) {
 function servePortion(item, zone) {
   const plate = currentPlate();
   const prev = state.portions.find((p) => p.zone === zone);
-  if (leftFor(item, state) <= 0 && prev?.itemId !== item.id) {
+  if (leftNow(item) <= 0 && prev?.itemId !== item.id) {
     showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `No quedan más porciones de ${item.name}.`);
     return;
   }
@@ -901,7 +894,7 @@ function adjustExtra(id, delta, { toast = true } = {}) {
   const item = idx.items.get(id);
   if (!item) return;
   const cur = state.extras[id] || 0;
-  if (delta > 0 && leftFor(item, state) <= 0) {
+  if (delta > 0 && leftNow(item) <= 0) {
     showToast(item.stockLeft === 0 ? `Se acabó ${item.name} por hoy.` : `No quedan más de ${item.name}.`);
     return;
   }
@@ -963,12 +956,87 @@ function quickServe(itemId) {
   if (!item) return;
   const plate = ensurePlate();
   const zone = firstFreeZone(plate, state.portions, isMain(item));
-  if (zone < 0) {
-    showToast('Tu plato está lleno. Clic en una porción para devolverla o elige un plato más grande.');
-    spotlight([platePickerEl]);
-    return;
-  }
+  if (zone < 0) return plateFull(item);
   servePortion(item, zone);
+}
+
+/** El plato está lleno: ofrece empezar otro plato con esa porción o cambiar a uno más grande. */
+function plateFull(item) {
+  const plate = currentPlate();
+  const bigger = menu.plates
+    .filter((p) => p.zones.length > plate.zones.length)
+    .sort((a, b) => a.zones.length - b.zones.length)[0];
+  const next = pedido.draftTitle().replace(/\d+$/, (n) => String(Number(n) + 1));
+  const actions = [
+    {
+      label: `Empezar ${next} con ${item.name}`,
+      run: () => {
+        const saved = pedido.commitDraft();
+        if (!saved) return;
+        loadDish({ plateId: plate.id, portions: [], cremas: [] });
+        const zone = firstFreeZone(currentPlate(), state.portions, isMain(item));
+        if (zone >= 0) servePortion(item, zone);
+        showToast(`${saved} guardado en tu pedido 🧾 · ${item.name} va en el ${next}.`);
+      },
+    },
+  ];
+  if (bigger) {
+    actions.push({
+      label: `Cambiar a ${bigger.shortName || bigger.name}`,
+      run: () => {
+        selectPlate(bigger.id, { silent: true });
+        const zone = firstFreeZone(currentPlate(), state.portions, isMain(item));
+        if (zone >= 0) servePortion(item, zone);
+      },
+    });
+  }
+  pedido.ask(`Tu <strong>${esc(pedido.draftTitle())}</strong> está lleno (${state.portions.length} de ${plate.zones.length}). ¿Dónde servimos <strong>${esc(item.name)}</strong>?`, actions);
+}
+
+/** Pone un plato en la caja (para editarlo o empezar otro). null = caja vacía. */
+function loadDish(d) {
+  if (held) cancelHeld();
+  closeReceipt();
+  history = [];
+  state.plateId = d?.plateId || null;
+  state.portions = (d?.portions || []).map((p) => ({ itemId: p.itemId, zone: p.zone, uid: uid++ }));
+  state.cremas = (d?.cremas || []).map((c) => ({ ...c, uid: uid++ }));
+  state.served = false;
+  deco.set(d?.deco || [], { silent: true });
+  plateSlot.classList.remove('squash');
+  void plateSlot.offsetWidth;
+  plateSlot.classList.add('squash');
+  renderUI('ALL');
+}
+
+/** El plato que está en la caja, para la lista "Tu pedido". */
+function draftDish() {
+  if (!idx) return null;
+  const plate = currentPlate();
+  const empty = !plate && !state.portions.length && !state.cremas.length;
+  if (empty) return { empty: true };
+  const counts = new Map();
+  state.portions.forEach((p) => counts.set(p.itemId, (counts.get(p.itemId) || 0) + 1));
+  const lines = [...counts].map(([id, q]) => `${idx.items.get(id)?.name || id}${q > 1 ? ` ×${q}` : ''}`);
+  const cc = new Map();
+  state.cremas.forEach((c) => cc.set(c.id, (cc.get(c.id) || 0) + 1));
+  cc.forEach((q, id) => lines.push(`Crema de ${(idx.items.get(id)?.name || id).toLowerCase()}${q > 1 ? ` ×${q}` : ''}`));
+  if (deco.get().length) lines.push(`✨ ${deco.names().join(', ')}`);
+  return {
+    empty: false,
+    valid: Boolean(plate) && state.portions.length > 0,
+    why: 'Sírvete al menos una porción en el plato.',
+    data: {
+      type: 'bufe',
+      plateId: state.plateId,
+      portions: state.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })),
+      cremas: state.cremas.map(({ id, nx, ny }) => ({ id, nx, ny })),
+      deco: deco.get(),
+    },
+    sub: plate ? plate.name : 'Plato',
+    lines,
+    price: calcSubtotal({ ...state, extras: {} }, idx),
+  };
 }
 
 function quickCrema(itemId) {
@@ -1000,6 +1068,7 @@ function clearAll() {
   if (state.receiptOpen) return;
   pushHistory();
   Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {}, served: false });
+  deco.set([], { silent: true });
   renderUI();
   showToast('Plato limpio.');
 }
@@ -1436,7 +1505,7 @@ window.addEventListener('keydown', (e) => {
     if (held) cancelHeld();
     else if (activeNavDrawer) closeNavPopover();
     else if (howPopover.classList.contains('open')) toggleHowPopover(false);
-    else if (state.checkoutOpen && !state.confirmed) closeCheckout();
+    else if (checkout?.isOpen() && !checkout.isConfirmed()) checkout.close();
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     const tag = document.activeElement?.tagName;
@@ -1466,6 +1535,7 @@ document.addEventListener('pointerleave', () => gloveEl.classList.remove('visibl
 function openBuilder(silent = false) {
   if (state.opened || !menu) return;
   state.opened = true;
+  markEntered();
   document.body.classList.add('open');
   syncBodyState();
   if (!silent) showToast('Elige tu plato y sírvete desde las bandejas.');
@@ -1509,146 +1579,61 @@ undoBtn.addEventListener('click', performUndo);
 // ------------------------------------------------------------
 // La carta ocupa toda la pantalla (antes era un desplegable). Entradas y Bebidas abren la misma
 // carta en su sección. Desde aquí también se sirve, se agregan cremas y extras.
-const cartaEl = $('#carta');
-const cartaBody = $('#carta-body');
-const cartaChips = $('#carta-chips');
+carta.initCarta({
+  page: 'bufe',
+  bufeMenu: () => menu,
+  progress: () => {
+    if (!idx) return null;
+    const plate = currentPlate();
+    const title = pedido.draftTitle();
+    if (!plate) return { icon: '🍛', title, text: 'Elige tu plato para empezar', done: 0, total: 0 };
+    const n = state.portions.length;
+    const total = plate.zones.length;
+    return {
+      icon: '🍛',
+      title: `${title} · ${plate.shortName || plate.name}`,
+      text: n >= total ? '¡Lleno! Decóralo ✨ o empieza otro plato' : `${n} de ${total} porciones · faltan ${total - n}`,
+      done: n,
+      total,
+    };
+  },
+  counts: {
+    portion: (id) => state.portions.filter((p) => p.itemId === id).length,
+    crema: (id) => cremaCount(id),
+    extra: (id) => state.extras[id] || 0,
+    left: (item) => leftNow(item),
+  },
+  act: (act, id, delta) => {
+    if (act === 'serve') quickServe(id);
+    else if (act === 'crema') quickCrema(id);
+    else if (act === 'extra') {
+      if (delta > 0) ensureBuilderReady();
+      adjustExtra(id, delta);
+    }
+  },
+  onClose: () => {
+    activeNavDrawer = null;
+    $$('.nav-link').forEach((l) => {
+      l.classList.toggle('active', l.dataset.nav === 'build');
+      if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', 'false');
+    });
+  },
+});
 
 function closeNavPopover() {
-  if (!activeNavDrawer) return;
-  activeNavDrawer = null;
-  cartaEl.classList.remove('show');
-  setTimeout(() => {
-    if (!activeNavDrawer) cartaEl.hidden = true;
-  }, 220);
-  $$('.nav-link').forEach((l) => {
-    l.classList.toggle('active', l.dataset.nav === 'build');
-    if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', 'false');
-  });
-}
-
-function cartaSections() {
-  const secs = PAN_TABS.map((c) => ({ id: c, title: catName(c), note: catOf(c).main ? 'Va en la división grande' : 'Por porción', kind: 'portion' }));
-  secs.push({ id: 'cremas', title: 'Cremas', note: 'Gratis · hasta 2 de cada una', kind: 'crema' });
-  SHELF_TABS.forEach((c) => secs.push({ id: c, title: catName(c), note: 'Van en la caja', kind: 'extra' }));
-  return secs.filter((s) => itemsOf(s.id).length);
+  if (activeNavDrawer) carta.close();
 }
 
 function openNavPopover(tab) {
   toggleHowPopover(false);
-  const target = tab === 'entradas' ? 'entradas' : tab === 'drinks' ? SHELF_TABS.find((c) => DRINK_CATS.includes(c)) || 'bebidas' : null;
+  const target = tab === 'entradas' ? 'entradas' : tab === 'drinks' ? SHELF_TABS.find((c) => DRINK_CATS.includes(c)) || 'mesa' : tab === 'nikkei' ? 'nikkei' : 'bufe';
   activeNavDrawer = tab;
-  renderNavPopover();
-  cartaEl.hidden = false;
-  requestAnimationFrame(() => cartaEl.classList.add('show'));
+  carta.open(target);
   $$('.nav-link').forEach((l) => {
     l.classList.toggle('active', l.dataset.nav === tab);
     if (l.hasAttribute('aria-expanded')) l.setAttribute('aria-expanded', String(l.dataset.nav === tab));
   });
-  const sec = target && cartaBody.querySelector(`[data-sec="${target}"]`);
-  cartaBody.scrollTop = sec ? sec.offsetTop - 8 : 0;
-  cartaBody.dispatchEvent(new Event('scroll'));
-  setTimeout(() => $('#carta-close').focus({ preventScroll: true }), 60);
 }
-
-function cartaCard(item, kind, counts) {
-  const left = leftFor(item, state);
-  const soldOut = item.stockLeft != null && left <= 0 && kind !== 'crema';
-  let action = '';
-  let badge = '';
-  if (kind === 'portion') {
-    const n = counts[item.id] || 0;
-    if (n) badge = `<span class="cc-badge">×${n} en tu plato</span>`;
-    action = `<button type="button" class="cc-btn ${n ? 'on' : ''}" data-serve="${item.id}" ${soldOut ? 'disabled' : ''}>${soldOut ? 'Agotado' : n ? '+ Otra porción' : '+ Servir'}</button>`;
-  } else if (kind === 'crema') {
-    const n = cremaCount(item.id);
-    const full = n >= MAX_SAME_CREMA;
-    if (n) badge = `<span class="cc-badge">×${n} en tu caja</span>`;
-    action = `<button type="button" class="cc-btn ${n ? 'on' : ''}" data-crema="${item.id}" ${full ? 'disabled' : ''}>${full ? 'Máximo 2' : n ? '+ Otra' : '+ Agregar'}</button>`;
-  } else {
-    const q = state.extras[item.id] || 0;
-    action = q
-      ? `<div class="cc-qty"><button type="button" data-dec="${item.id}" aria-label="Quitar un ${esc(item.name)}">−</button><span>${q}</span><button type="button" data-inc="${item.id}" aria-label="Agregar otro ${esc(item.name)}" ${soldOut ? 'disabled' : ''}>+</button></div>`
-      : `<button type="button" class="cc-btn" data-inc="${item.id}" ${soldOut ? 'disabled' : ''}>${soldOut ? 'Agotado' : '+ Agregar'}</button>`;
-  }
-  const low = !soldOut && item.stockLeft != null && left <= 5 ? `<span class="cc-low">Quedan ${left}</span>` : '';
-  const img = kind === 'portion' ? item.portionImage || item.image : item.image;
-  return `<article class="cc ${soldOut ? 'sold' : ''}">
-      <div class="cc-img"><img src="${esc(img)}" alt="" loading="lazy" decoding="async" />${badge}${low}</div>
-      <div class="cc-info">
-        <h4>${esc(item.name)}</h4>
-        <span class="cc-price ${item.price === 0 ? 'free' : ''}">${item.price === 0 ? 'Gratis' : shortSoles(item.price)}</span>
-      </div>
-      ${action}
-    </article>`;
-}
-
-function renderNavPopover() {
-  const counts = {};
-  state.portions.forEach((p) => (counts[p.itemId] = (counts[p.itemId] || 0) + 1));
-  const secs = cartaSections();
-  const plate = currentPlate();
-  const intro = `<p class="carta-intro">${
-    plate
-      ? `Tu plato: <strong>${esc(plate.name)}</strong> · ${plate.zones.length - state.portions.length} división(es) libre(s).`
-      : 'Al servir la primera porción te damos un plato de 4 divisiones; puedes cambiarlo cuando quieras.'
-  }</p>`;
-  const scroll = cartaBody.scrollTop;
-  cartaBody.innerHTML =
-    intro +
-    secs
-      .map(
-        (s) => `<section class="carta-sec" data-sec="${s.id}" aria-labelledby="cs-${s.id}">
-          <div class="carta-sec-head"><h3 id="cs-${s.id}">${esc(s.title)}</h3><span>${esc(s.note)}</span></div>
-          <div class="carta-grid">${itemsOf(s.id).map((it) => cartaCard(it, s.kind, counts)).join('')}</div>
-        </section>`,
-      )
-      .join('');
-  cartaBody.scrollTop = scroll;
-  if (cartaChips.dataset.n !== String(secs.length)) {
-    cartaChips.dataset.n = String(secs.length);
-    cartaChips.innerHTML = secs.map((s) => `<button type="button" class="carta-chip" data-go="${s.id}">${esc(s.title)}</button>`).join('');
-  }
-  const n = state.portions.length + state.cremas.length + Object.values(state.extras).reduce((a, b) => a + b, 0);
-  $('#carta-count').textContent = n ? `${n} ${n === 1 ? 'cosa' : 'cosas'} en tu pedido` : 'Tu pedido está vacío';
-  $('#carta-sum').textContent = formatSoles(calcSubtotal(state, idx));
-}
-
-cartaChips.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-go]');
-  const sec = b && cartaBody.querySelector(`[data-sec="${b.dataset.go}"]`);
-  if (sec) cartaBody.scrollTo({ top: sec.offsetTop - 8, behavior: 'smooth' });
-});
-cartaBody.addEventListener('scroll', () => {
-  const top = cartaBody.scrollTop + 40;
-  let cur = cartaBody.querySelector('.carta-sec')?.dataset.sec || null;
-  cartaBody.querySelectorAll('.carta-sec').forEach((s) => {
-    if (s.offsetTop <= top) cur = s.dataset.sec;
-  });
-  cartaChips.querySelectorAll('.carta-chip').forEach((c) => {
-    const on = c.dataset.go === cur;
-    if (on && !c.classList.contains('on')) c.scrollIntoView({ block: 'nearest', inline: 'center' });
-    c.classList.toggle('on', on);
-  });
-});
-cartaBody.addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b || b.disabled) return;
-  if (b.dataset.serve) quickServe(b.dataset.serve);
-  else if (b.dataset.crema) quickCrema(b.dataset.crema);
-  else if (b.dataset.inc) {
-    ensureBuilderReady();
-    adjustExtra(b.dataset.inc, 1);
-  } else if (b.dataset.dec) adjustExtra(b.dataset.dec, -1);
-});
-$('#carta-close').addEventListener('click', closeNavPopover);
-$('#carta-go').addEventListener('click', () => {
-  closeNavPopover();
-  ensureBuilderReady();
-  renderUI();
-});
-cartaEl.addEventListener('click', (e) => {
-  if (e.target === cartaEl) closeNavPopover();
-});
 
 $$('.nav-link').forEach((link) => {
   link.addEventListener('click', (e) => {
@@ -1714,27 +1699,16 @@ function spawnParsley() {
 }
 
 function buildReceiptLines() {
+  // Boleta agrupada: cada plato con su detalle, luego lo suelto ("para la mesa")
   const lines = [];
-  const plate = currentPlate();
-  if (plate) lines.push({ label: plate.name, price: shortSoles(plate.price), free: plate.price === 0 });
-  const counts = new Map();
-  state.portions.forEach((p) => counts.set(p.itemId, (counts.get(p.itemId) || 0) + 1));
-  counts.forEach((qty, id) => {
-    const it = idx.items.get(id);
-    if (it) lines.push({ label: qty > 1 ? `${it.name} ×${qty}` : it.name, price: formatSoles(it.price * qty) });
-  });
-  [...new Set(state.cremas.map((c) => c.id))].forEach((id) => {
-    const it = idx.items.get(id);
-    const n = cremaCount(id);
-    if (it) lines.push({ label: `Crema de ${it.name.toLowerCase()}${n > 1 ? ` ×${n}` : ''}`, price: shortSoles(it.price * n), free: it.price === 0 });
-  });
-  Object.entries(state.extras).forEach(([id, qty]) => {
-    const it = idx.items.get(id);
-    if (it && qty) lines.push({ label: qty > 1 ? `${it.name} ×${qty}` : it.name, price: formatSoles(it.price * qty) });
-  });
+  for (const g of pedido.receiptGroups()) {
+    lines.push({ label: g.title, price: formatSoles(g.price), group: true });
+    g.lines.forEach((l) => lines.push({ label: l, price: '', sub: true }));
+  }
   if (state.deliveryMode === 'delivery') lines.push({ label: 'Delivery', price: formatSoles(deliveryFee()), delivery: true });
   return lines;
 }
+const orderTotal = () => pedido.subtotal() + (state.deliveryMode === 'delivery' ? deliveryFee() : 0);
 
 function syncReceiptDeliveryLine() {
   const existing = rcLinesEl.querySelector('.rc-delivery-line');
@@ -1755,7 +1729,7 @@ function showReceipt() {
   rcLinesEl.innerHTML = '';
   buildReceiptLines().forEach((line, i) => {
     const li = document.createElement('li');
-    li.className = `rc-line${line.free ? ' sauce' : ''}${line.delivery ? ' rc-delivery-line' : ''}`;
+    li.className = `rc-line${line.free ? ' sauce' : ''}${line.delivery ? ' rc-delivery-line' : ''}${line.group ? ' rc-group' : ''}${line.sub ? ' rc-sub' : ''}`;
     li.innerHTML = `<span>${esc(line.label)}</span><span class="rc-p">${esc(line.price)}</span>`;
     rcLinesEl.appendChild(li);
     receiptLineTimers.push(setTimeout(() => li.classList.add('in'), 120 + i * 110));
@@ -1763,7 +1737,7 @@ function showReceipt() {
   state.receiptOpen = true;
   renderUI();
   totalAnims.set(rcTotalEl, { current: 0, raf: 0 });
-  animateMoney(rcTotalEl, calcTotal(state, idx, { deliveryFee: deliveryFee(), includeDelivery: true }));
+  animateMoney(rcTotalEl, orderTotal());
 }
 
 function closeReceipt() {
@@ -1793,13 +1767,13 @@ $$('input[name="fulfillment"]').forEach((radio) => {
     if (!radio.checked) return;
     state.deliveryMode = radio.value;
     syncReceiptDeliveryLine();
-    animateMoney(rcTotalEl, calcTotal(state, idx, { deliveryFee: deliveryFee(), includeDelivery: true }));
+    animateMoney(rcTotalEl, orderTotal());
   });
 });
 
 copyReceiptBtn.addEventListener('click', () => {
   const lines = buildReceiptLines();
-  const total = calcTotal(state, idx, { deliveryFee: deliveryFee(), includeDelivery: true });
+  const total = orderTotal();
   const text = [
     'POKE PAL — BUFÉ CRIOLLO',
     '------------------------------',
@@ -1817,189 +1791,98 @@ backBuildBtn.addEventListener('click', () => {
   showToast('¡Sigue sirviéndote!');
 });
 
-const addressPicker = initAddressPicker($('#co-delivery-field'));
-
-function populateLocationSelect() {
-  const isDelivery = state.deliveryMode === 'delivery';
-  // Recojo: se elige el local. Delivery: el cliente escribe su dirección y la marca en el mapa.
-  $('#co-pickup-field').hidden = isDelivery;
-  $('#co-delivery-field').hidden = !isDelivery;
-  if (isDelivery) addressPicker.show();
-  coLocLabel.textContent = 'Recoger en';
-  coLocSelect.innerHTML = '';
-  (menu.locations?.pickup || []).forEach((loc) => {
-    const opt = document.createElement('option');
-    opt.value = loc;
-    opt.textContent = loc;
-    coLocSelect.appendChild(opt);
-  });
-}
-
-function updateCheckoutTotal() {
-  coTotalEl.textContent = formatSoles(calcTotal(state, idx, { deliveryFee: deliveryFee(), includeDelivery: true, tipPct: state.tipPct }));
-}
-
-$$('.tip-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    state.tipPct = Number(btn.dataset.tip) || 0;
-    $$('.tip-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    updateCheckoutTotal();
-  });
+// Checkout compartido con Nikkei (pasos: entrega, datos y pago)
+const checkout = initCheckout({
+  api: API,
+  toast: showToast,
+  heading: 'Comida de casa,<br />directo a ti.',
+  anotherLabel: 'Servirme otro plato',
+  subtotal: () => pedido.subtotal(),
+  payload: () => pedido.payload(), // todos los platos y bowls de tu pedido en una sola lista
+  onOpenChange: syncBodyState,
+  onPlaced: () => {
+    // Todo se pidió: la caja y la lista quedan vacías para el siguiente pedido
+    Object.assign(state, { plateId: null, portions: [], cremas: [], extras: {} });
+    history = [];
+    deco.set([], { silent: true });
+    pedido.clear();
+    refreshStock(); // las bandejas bajan con lo que se acaba de pedir
+  },
+  onError: (data) => data.stock && refreshStock(), // otro cliente se llevó las últimas porciones
+  onAnother: resetEverything,
+});
+checkoutBtn.addEventListener('click', () => {
+  closeNavPopover();
+  checkout.open();
 });
 
-function openCheckout() {
-  closeNavPopover();
-  state.checkoutOpen = true;
-  state.confirmed = false;
-  state.tipPct = 0;
-  $$('.tip-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.tip) === 0));
-  checkoutCard.classList.remove('confirmed');
-  coErr.textContent = '';
-  populateLocationSelect();
-  updateCheckoutTotal();
-  fillFromAccount();
-  checkoutOverlay.classList.add('show');
-  syncBodyState();
-  const ready = coNameInput.value && coPhoneInput.value;
-  setTimeout(() => (ready ? placeOrderBtn : coNameInput).focus(), 120);
-}
-
-/** Con sesión iniciada el formulario se llena solo; sin sesión invita a crear cuenta. */
-function fillFromAccount() {
-  const u = getUser();
-  const box = $('#co-acct');
-  if (u) {
-    if (!coNameInput.value) coNameInput.value = u.name;
-    if (!coPhoneInput.value) coPhoneInput.value = u.phone;
-    if (u.location) addressPicker.setValue(u); // última dirección de delivery (con referencia y ubicación)
-    box.innerHTML = `<span class="co-acct-ava" aria-hidden="true">${esc(u.name.charAt(0).toUpperCase())}</span><span>Pidiendo como <strong>@${esc(u.username)}</strong> · tus datos ya están listos</span>`;
-    box.className = 'co-acct in';
-  } else {
-    box.innerHTML = `<span>¿Compras seguido? <button type="button" class="co-acct-link" id="co-acct-login">Inicia sesión</button> o <button type="button" class="co-acct-link" id="co-acct-reg">crea tu cuenta</button> y no vuelvas a escribir tus datos.</span>`;
-    box.className = 'co-acct out';
-    $('#co-acct-login').addEventListener('click', () => openAccount('login'));
-    $('#co-acct-reg').addEventListener('click', () => openAccount('register'));
-  }
-}
-
 onUserChange((u, reason) => {
-  if (state.checkoutOpen && !state.confirmed) fillFromAccount();
   if (u && reason === 'registered') showToast(`¡Bienvenido(a), ${u.name.split(/\s+/)[0]}! Tu cuenta está lista.`);
   else if (u && reason === 'logged') showToast(`¡Hola, ${u.name.split(/\s+/)[0]}!`);
 });
 initCuenta({ apiBase: API });
 initSeguimiento({ apiBase: API, authHeaders, toast: showToast });
-
-function closeCheckout() {
-  state.checkoutOpen = false;
-  checkoutOverlay.classList.remove('show');
-  syncBodyState();
-}
-
-checkoutBtn.addEventListener('click', openCheckout);
-closeCheckoutBtn.addEventListener('click', () => (state.confirmed ? resetEverything() : closeCheckout()));
-checkoutOverlay.addEventListener('click', (e) => {
-  if (e.target === checkoutOverlay && !state.confirmed) closeCheckout();
+initTienda({ apiBase: API });
+pedido.initPedido({
+  page: 'bufe',
+  toast: showToast,
+  adapter: {
+    draft: draftDish,
+    load: (d) => {
+      ensureBuilderReady();
+      loadDish(d);
+    },
+    looseKinds: ['extra'],
+    ownLoose: () =>
+      Object.entries(state.extras).map(([id, qty]) => ({ kind: 'extra', id, qty, name: idx?.items.get(id)?.name || id, price: idx?.items.get(id)?.price || 0 })),
+    onLooseChange: (map) => {
+      state.extras = { ...map };
+      renderUI();
+    },
+    onListChange: () => renderUI(),
+    pay: () => {
+      closeNavPopover();
+      if (held) cancelHeld();
+      checkout.open();
+    },
+  },
 });
-[coNameInput, coPhoneInput].forEach((el) => el.addEventListener('input', () => (coErr.textContent = '')));
 
-coForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (placeOrderBtn.disabled) return;
-  const name = coNameInput.value.trim();
-  const phone = coPhoneInput.value.trim();
-  if (!name) {
-    coErr.textContent = 'Escribe tu nombre.';
-    return coNameInput.focus();
-  }
-  if (!phone) {
-    coErr.textContent = 'Escribe tu número de celular.';
-    return coPhoneInput.focus();
-  }
-  let place = { location: coLocSelect.value };
-  if (state.deliveryMode === 'delivery') {
-    const a = addressPicker.read();
-    if (!a.ok) {
-      coErr.textContent = a.error;
-      return a.focus.focus();
-    }
-    place = a.value;
-  }
-  coErr.textContent = '';
-
-  // El backend valida el pedido y recalcula el total con los precios de MySQL.
-  let order;
-  placeOrderBtn.disabled = true;
-  try {
-    const res = await fetch(`${API}/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({
-        kind: 'bufe',
-        name,
-        phone,
-        deliveryMode: state.deliveryMode,
-        ...place,
-        tipPct: state.tipPct,
-        plateId: state.plateId,
-        portions: state.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })),
-        cremas: state.cremas.map((c) => c.id),
-        extras: state.extras,
-      }),
+// ✨ Decorar: aparece cuando todas las divisiones del plato están servidas
+deco.initDeco({
+  page: 'bufe',
+  layer: garnishLayer,
+  host: plateSlot,
+  ready: () => {
+    const plate = currentPlate();
+    return Boolean(plate) && state.portions.length >= plate.zones.length && !state.receiptOpen;
+  },
+  areas: () => {
+    const plate = currentPlate();
+    if (!plate) return [];
+    return state.portions.map((p) => {
+      const m = zoneMasks[plate.id]?.[p.zone];
+      const z = plate.zones[p.zone];
+      return m ? { cx: m.x + m.w / 2, cy: m.y + m.h / 2, w: m.w, h: m.h } : z && { cx: z.x, cy: z.y, w: z.w, h: z.h };
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      coErr.textContent = data.error || 'No se pudo hacer el pedido. Intenta de nuevo.';
-      if (data.stock) refreshStock(); // otro cliente se llevó las últimas porciones
-      return;
-    }
-    order = data;
-  } catch {
-    coErr.textContent = 'Error de conexión. Intenta de nuevo.';
-    return;
-  } finally {
-    placeOrderBtn.disabled = false;
-  }
-
-  refreshStock(); // las bandejas bajan con lo que se acaba de pedir
-  refreshUser(); // la cuenta recuerda nombre, celular y local para la próxima
-  state.confirmed = true;
-  orderNumEl.textContent = `Pedido #${order.orderNumber}`;
-  checkoutCard.classList.add('confirmed');
-  const modeText = order.deliveryMode === 'delivery' ? 'Lo enviamos a' : 'Listo para recoger en';
-  const tipNote = order.tipPct > 0 ? ` (incluye ${order.tipPct}% de propina)` : '';
-  orderDetailEl.innerHTML = `¡Gracias, ${esc(name)}!<br />${modeText} ${esc(order.location)} &middot; <strong>${formatSoles(order.total)}</strong>${tipNote}`;
-  // Seguimiento en vivo (queda guardado en este navegador aunque cierre la ventana)
-  saveTracked({ number: order.orderNumber, token: order.trackToken, deliveryMode: order.deliveryMode });
-  confirmTracker?.destroy();
-  confirmTracker = mountTracker($('#co-track'), order.orderNumber, {
-    onStatus: (o) => showToast(`Tu pedido #${o.number}: ${statusLabel(o.status, o.deliveryMode)}`),
-    onExpand: () => openTracker(order.orderNumber),
-  });
-  syncBodyState();
+  },
+  toast: showToast,
+  onChange: () => pedido.sync(),
 });
-
-let confirmTracker = null;
 
 function resetEverything() {
-  confirmTracker?.destroy();
-  confirmTracker = null;
+  checkout.reset();
   closeReceipt();
   closeNavPopover();
   if (held) clearHeldVisual();
   history = [];
   state = freshState(true);
+  deco.set([], { silent: true });
   const pickup = document.querySelector('input[name="fulfillment"][value="pickup"]');
   if (pickup) pickup.checked = true;
-  coNameInput.value = '';
-  coPhoneInput.value = '';
-  coErr.textContent = '';
-  checkoutCard.classList.remove('confirmed');
-  checkoutOverlay.classList.remove('show');
   renderUI();
   showToast('Elige tu plato y sírvete otra vez.');
 }
-anotherBtn.addEventListener('click', resetEverything);
 
 // ------------------------------------------------------------
 // Porciones del día en vivo: si otros clientes piden, las bandejas se van vaciando
@@ -2055,6 +1938,15 @@ async function boot() {
     return;
   }
   idx = indexMenu(menu);
+  // Lo que ya estaba en tu pedido: las bebidas/entradas y el plato que dejaste en la caja
+  state.extras = pedido.looseOf('bufe', 'extra');
+  const draft = pedido.savedDraft();
+  if (draft?.type === 'bufe') {
+    state.plateId = idx.plates.has(draft.plateId) ? draft.plateId : null;
+    state.portions = state.plateId ? draft.portions.map((p) => ({ ...p, uid: uid++ })) : [];
+    state.cremas = draft.cremas.map((c) => ({ ...c, uid: uid++ }));
+    deco.set(draft.deco || [], { silent: true });
+  }
   deliveryLabel.textContent = `Delivery +${shortSoles(menu.deliveryFee)}`;
 
   PAN_TABS = menu.categories.filter((c) => c.kind === 'porcion' && c.items.length).map((c) => c.id);
@@ -2069,10 +1961,32 @@ async function boot() {
   renderPlateOptions();
   renderUI();
 
-  if (new URLSearchParams(window.location.search).get('autostart') === '1') {
+  // Si el cliente ya entró a la tienda (por ejemplo, vuelve desde Nikkei), abre directo
+  if (enteredBefore() || new URLSearchParams(window.location.search).get('autostart') === '1') {
     openBuilder(true);
     document.body.classList.add('ready');
   }
+  runPendingAction();
+}
+
+/** Lo que el cliente pidió desde la carta en la otra escena (ej. "servir lomo saltado" estando en Nikkei). */
+function runPendingAction() {
+  const a = pedido.takeAction();
+  if (!a) return;
+  if (a.act) {
+    ensureBuilderReady();
+    document.body.classList.add('ready');
+  }
+  if (a.act === 'edit') {
+    const d = pedido.takeDish(a.uid);
+    if (d) {
+      loadDish(d.data);
+      showToast('Edita tu plato y guárdalo otra vez desde 🧾 Tu pedido.');
+    }
+  } else if (a.act === 'serve' && idx.items.has(a.id)) quickServe(a.id);
+  else if (a.act === 'crema' && idx.items.has(a.id)) quickCrema(a.id);
+  else if (a.act === 'extra' && idx.items.has(a.id)) adjustExtra(a.id, 1);
+  if (a.saved) setTimeout(() => showToast(`Tu ${a.saved} quedó guardado en 🧾 Tu pedido.`), a.act ? 1800 : 300);
 }
 
 syncBodyState();

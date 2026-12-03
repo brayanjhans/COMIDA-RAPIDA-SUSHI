@@ -6,6 +6,7 @@ import { customerFromRequest } from './accounts.js';
 import { pool } from './db.js';
 import { cleanPoint, nearestStore, readyAt, STORES } from './deliveryRules.js';
 import { route } from './routing.js';
+import { normalizeRating, PAYMENT_METHODS } from './storeRules.js';
 
 export const sha256Hex = (s) => createHash('sha256').update(String(s)).digest('hex');
 const safeEqualHex = (a, b) =>
@@ -25,7 +26,7 @@ const num = (v) => (v == null ? null : Number(v));
 const ORDER_COLUMNS = `id, order_number AS number, status, delivery_mode AS deliveryMode, location, address_ref AS addressRef,
   dest_lat AS destLat, dest_lng AS destLng, total, delivery_fee AS deliveryFee, customer_id AS customerId,
   customer_name AS name, customer_phone AS phone, track_hash AS trackHash, courier_hash AS courierHash,
-  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, courier_name AS courierName, created_at AS createdAt, updated_at AS updatedAt`;
+  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, courier_name AS courierName, payment_method AS paymentMethod, discount, rating, created_at AS createdAt, updated_at AS updatedAt`;
 
 async function findOrder(number) {
   if (!NUMBER_RE.test(number)) return null;
@@ -111,9 +112,31 @@ trackRouter.get('/:number/track', wrap(async (req, res) => {
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     courierName: o.deliveryMode === 'delivery' ? o.courierName || null : null,
+    payment: PAYMENT_METHODS[o.paymentMethod] || null,
+    discount: Number(o.discount || 0),
+    rating: o.rating ?? null,
     ...m,
     ...(await etaData(o, m)),
   });
+}));
+
+// Calificación: una sola vez y solo cuando el pedido ya llegó
+trackRouter.post('/:number/rate', express.json({ limit: '2kb' }), wrap(async (req, res) => {
+  const o = await findOrder(String(req.params.number));
+  if (!o) return notFound(res);
+  const token = String(req.get('x-track-token') || '');
+  let allowed = Boolean(token && safeEqualHex(sha256Hex(token), o.trackHash));
+  if (!allowed && o.customerId) allowed = (await customerFromRequest(req).catch(() => null))?.id === o.customerId;
+  if (!allowed) return notFound(res);
+  if (o.status !== 'delivered') return res.status(409).json({ error: 'Podrás calificar cuando recibas tu pedido.' });
+  const r = normalizeRating(req.body);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  const [u] = await pool.execute(
+    'UPDATE orders SET rating = ?, rating_comment = ?, rated_at = NOW(), updated_at = updated_at WHERE id = ? AND rating IS NULL',
+    [r.value.stars, r.value.comment, o.id],
+  );
+  if (!u.affectedRows) return res.status(409).json({ error: 'Ya calificaste este pedido. ¡Gracias!' });
+  res.json({ ok: true, rating: r.value.stars });
 }));
 
 // ------------------------------------------------------------

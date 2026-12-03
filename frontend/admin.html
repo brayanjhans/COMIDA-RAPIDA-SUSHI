@@ -32,6 +32,10 @@
       <nav class="views" aria-label="Secciones del panel">
         <button type="button" data-view="pedidos">🧾 Pedidos <span id="orders-badge" class="views-badge" hidden></span></button>
         <button type="button" data-view="carta">🍽️ Carta</button>
+        <button type="button" data-view="reportes">📊 Reportes</button>
+        <button type="button" data-view="tienda">🏪 Tienda <span id="store-dot" class="views-dot" hidden></span></button>
+        <button type="button" data-view="cupones">🎟️ Cupones</button>
+        <button type="button" data-view="clientes">👥 Clientes</button>
       </nav>
       <div class="top-actions">
         <button id="reset-day" type="button" class="btn ghost" title="Vuelve a llenar todas las bandejas con las porciones del día">🌅 Nuevo día</button>
@@ -66,6 +70,83 @@
         <summary>Entregados y cancelados <span id="ord-done-n" class="muted"></span></summary>
         <div id="ord-done-list" class="done-list"></div>
       </details>
+    </section>
+
+    <!-- Reportes -->
+    <section id="view-reports" class="pane" hidden>
+      <div class="ord-bar">
+        <div class="ord-title"><h2>Reportes</h2></div>
+        <div class="ord-tools">
+          <div class="seg" role="group" aria-label="Rango rápido">
+            <button type="button" data-range="today" aria-pressed="false">Hoy</button>
+            <button type="button" data-range="7" aria-pressed="true">7 días</button>
+            <button type="button" data-range="30" aria-pressed="false">30 días</button>
+            <button type="button" data-range="month" aria-pressed="false">Este mes</button>
+          </div>
+          <label class="ord-date">Desde <input id="rp-from" type="date" /></label>
+          <label class="ord-date">Hasta <input id="rp-to" type="date" /></label>
+          <button id="rp-csv" type="button" class="btn ghost small">⬇ Excel</button>
+        </div>
+      </div>
+      <div id="rp-body" class="rp-body">
+        <div class="kpis"><div class="kpi skel"></div><div class="kpi skel"></div><div class="kpi skel"></div><div class="kpi skel"></div></div>
+      </div>
+    </section>
+
+    <!-- Tienda -->
+    <section id="view-store" class="pane narrow" hidden>
+      <div class="ord-bar"><div class="ord-title"><h2>Tienda</h2></div></div>
+      <div class="card st-top">
+        <div id="st-state" class="st-state"></div>
+        <div class="st-pause">
+          <input id="st-pause-msg" type="text" maxlength="140" placeholder="Mensaje al pausar (opcional): Volvemos a las 3 p. m." aria-label="Mensaje al pausar" />
+          <button id="st-pause" type="button" class="btn danger">⏸ Pausar pedidos ahora</button>
+        </div>
+      </div>
+      <form id="st-form" class="card st-form">
+        <h3>Horario de atención</h3>
+        <p class="muted">Fuera de este horario la tienda se puede ver, pero no recibe pedidos.</p>
+        <div id="st-hours" class="hours"></div>
+        <h3>Formas de pago</h3>
+        <div id="st-pays" class="chks"></div>
+        <div class="st-grid">
+          <label>Número de Yape / Plin <input id="st-yape" type="tel" inputmode="numeric" maxlength="11" placeholder="987654321" /></label>
+          <label>A nombre de <input id="st-yape-name" type="text" maxlength="60" placeholder="Poke Pal SAC" /></label>
+          <label>WhatsApp del local <input id="st-wa" type="tel" inputmode="numeric" maxlength="15" placeholder="51987654321" /></label>
+        </div>
+        <button type="submit" class="btn primary">Guardar cambios</button>
+      </form>
+    </section>
+
+    <!-- Cupones -->
+    <section id="view-coupons" class="pane narrow" hidden>
+      <div class="ord-bar"><div class="ord-title"><h2>Cupones</h2></div></div>
+      <form id="cp-form" class="card cp-form">
+        <label>Código <input id="cp-code" type="text" maxlength="20" required placeholder="PRIMERA10" autocapitalize="characters" /></label>
+        <div class="cp-amount">
+          <span class="lbl">Descuento</span>
+          <div class="seg" id="cp-kind" role="group" aria-label="Tipo de descuento">
+            <button type="button" data-kind="pct" aria-pressed="true">Porcentaje</button>
+            <button type="button" data-kind="amount" aria-pressed="false">Monto fijo</button>
+          </div>
+          <div class="cp-val-in"><span id="cp-unit">%</span><input id="cp-value" type="number" min="0.5" step="0.5" required aria-label="Valor del descuento" /></div>
+        </div>
+        <label>Compra mínima (S/) <input id="cp-min" type="number" min="0" step="0.5" placeholder="Sin mínimo" /></label>
+        <label>Usos máximos <input id="cp-max" type="number" min="1" step="1" placeholder="Sin límite" /></label>
+        <label>Vence el <input id="cp-exp" type="date" /></label>
+        <button type="submit" class="btn primary">+ Crear cupón</button>
+      </form>
+      <ul id="cp-list" class="cp-list"></ul>
+    </section>
+
+    <!-- Clientes -->
+    <section id="view-customers" class="pane narrow" hidden>
+      <div class="ord-bar"><div class="ord-title"><h2>Clientes</h2></div></div>
+      <div class="card">
+        <p class="muted">¿Un cliente olvidó su contraseña? Búscalo y mándale por WhatsApp un enlace para crear una nueva.</p>
+        <input id="cl-q" type="search" placeholder="Buscar por nombre, usuario o celular" aria-label="Buscar cliente" class="cl-q" />
+        <ul id="cl-list" class="cl-list"></ul>
+      </div>
     </section>
 
     <div id="view-menu" class="layout" hidden>

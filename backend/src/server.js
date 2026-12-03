@@ -4,12 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { ALLOWED_TIPS, ASSETS, DELIVERY_FEE, LOCATIONS } from './menu.js';
-import { validateBufeOrder, validateOrder } from './orders.js';
+import { validateBufeOrder, validateCartOrder, validateOrder } from './orders.js';
 import { indexMenu, invalidateMenu, loadMenu } from './catalog.js';
 import { pingDb, saveOrder, StockError } from './db.js';
 import { courierRouter, newToken, trackRouter } from './tracking.js';
 import { adminRouter, UPLOADS_DIR } from './admin.js';
 import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
+import { applyCoupon, getSettings, storeRouter } from './store.js';
+import { storeStatus } from './storeRules.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -100,6 +102,7 @@ app.get('/api/menu', async (req, res) => {
 // Fotos subidas desde el panel admin (nombres con fecha: se pueden guardar en caché mucho tiempo)
 app.use('/api/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: true, fallthrough: false }));
 // Panel del dueño: categorías, platos, fotos y porciones del día
+app.use('/api/store', storeRouter);
 app.use('/api/admin', adminRouter);
 // Cuentas de clientes (y entrada del dueño desde la tienda)
 app.use('/api/account', accountsRouter);
@@ -108,10 +111,18 @@ app.use('/api/orders', trackRouter);
 app.use('/api/courier', courierRouter);
 
 app.post('/api/orders', async (req, res) => {
+  // Fuera de horario o con la tienda en pausa no se reciben pedidos
+  try {
+    const st = storeStatus(await getSettings());
+    if (!st.open) return res.status(409).json({ error: st.message, closed: true });
+  } catch (err) {
+    console.error('Error leyendo el horario:', err.message);
+  }
   let result;
-  if (req.body && req.body.kind === 'bufe') {
+  if (req.body && (req.body.kind === 'bufe' || req.body.kind === 'pedido')) {
     try {
-      result = validateBufeOrder(req.body, indexMenu(await loadMenu()));
+      const index = indexMenu(await loadMenu());
+      result = req.body.kind === 'pedido' ? validateCartOrder(req.body, index) : validateBufeOrder(req.body, index);
     } catch (err) {
       console.error('Error leyendo el menú:', err.message);
       return res.status(503).json({ error: 'No se pudo validar el pedido. Intenta de nuevo.' });
@@ -120,6 +131,13 @@ app.post('/api/orders', async (req, res) => {
     result = validateOrder(req.body);
   }
   if (!result.ok) return res.status(400).json({ error: result.error });
+  try {
+    const c = await applyCoupon(result.order, req.body.couponCode);
+    if (!c.ok) return res.status(400).json({ error: c.error, coupon: true });
+  } catch (err) {
+    console.error('Error leyendo el cupón:', err.message);
+    return res.status(503).json({ error: 'No se pudo revisar el cupón. Intenta de nuevo.' });
+  }
 
   // Si el cliente inició sesión, el pedido queda en su cuenta
   let customer = null;
@@ -156,6 +174,8 @@ app.post('/api/orders', async (req, res) => {
     deliveryMode: result.order.deliveryMode,
     location: result.order.location,
     tipPct: result.order.tipPct,
+    discount: result.order.discount,
+    paymentMethod: result.order.paymentMethod,
   });
 });
 

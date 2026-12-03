@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import * as CATALOG from '../src/nikkeiCatalog.js';
 
-// Extract the pure logic block directly from index.html so tests verify the exact app code
-const html = fs.readFileSync(new URL('../nikkei.html', import.meta.url), 'utf8');
-const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-assert.ok(scriptMatch, 'Inline <script> should exist in nikkei.html');
+// Extract the pure logic block directly from src/nikkei.js so tests verify the exact app code
+const source = fs.readFileSync(new URL('../src/nikkei.js', import.meta.url), 'utf8');
+const scriptMatch = [source, source];
 
 const pureStart = scriptMatch[1].indexOf('const SHEET_W = 2048;');
 const pureEnd = scriptMatch[1].indexOf('window.__POKE_LOGIC__ = {');
-assert.ok(pureStart !== -1 && pureEnd !== -1, 'Pure logic section should exist in nikkei.html');
+assert.ok(pureStart !== -1 && pureEnd !== -1, 'Pure logic section should exist in src/nikkei.js');
 
 const pureSnippet = scriptMatch[1].slice(pureStart, pureEnd) + `
   globalThis.EXPORTED = {
@@ -25,7 +25,7 @@ const pureSnippet = scriptMatch[1].slice(pureStart, pureEnd) + `
   };
 `;
 
-const sandbox = { Math, globalThis: {} };
+const sandbox = { Math, globalThis: {}, ...CATALOG };
 vm.runInNewContext(pureSnippet, sandbox);
 const {
   computeSpriteLayout,
