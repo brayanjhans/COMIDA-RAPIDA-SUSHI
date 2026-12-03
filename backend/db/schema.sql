@@ -125,3 +125,12 @@ CREATE TABLE IF NOT EXISTS customer_sessions (
   KEY idx_sessions_customer (customer_id),
   CONSTRAINT fk_sessions_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- Sesiones del panel del dueño (en MySQL para que no se pierdan al reiniciar
+-- y funcionen con varios servidores). Se guarda solo el hash del token.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash   CHAR(64)     NOT NULL,
+  expires_at   DATETIME     NOT NULL,
+  PRIMARY KEY (token_hash),
+  KEY idx_admin_sessions_exp (expires_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

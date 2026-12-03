@@ -1,5 +1,6 @@
 // Panel del dueño: secciones, platos, fotos (se recortan solas) y porciones del día.
 import { shortSoles, stockLevel, trayImage } from './bufeLogic.js';
+import { initOrdersUi, startOrders, stopOrders } from './adminOrders.js';
 
 const API = '/api/admin';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -63,6 +64,7 @@ async function load() {
 // Entrada
 // ------------------------------------------------------------
 function showLogin(msg = '') {
+  stopOrders();
   token = '';
   sessionStorage.removeItem('pp_admin');
   $('#app').hidden = true;
@@ -87,8 +89,7 @@ $('#login-form').addEventListener('submit', async (e) => {
     sessionStorage.setItem('pp_admin', token);
     $('#login-pass').value = '';
     $('#login').hidden = true;
-    $('#app').hidden = false;
-    await load();
+    showApp();
   } catch (err) {
     $('#login-err').textContent = err.message;
   } finally {
@@ -270,13 +271,13 @@ function openDialog(html, onSubmit) {
   dlg.showModal();
 }
 
-function confirmBox(title, text, okLabel, danger = false) {
+function confirmBox(title, text, okLabel, danger = false, cancelLabel = 'Cancelar') {
   return new Promise((resolve) => {
     openDialog(`
       <h2>${esc(title)}</h2>
       <p class="muted">${esc(text)}</p>
       <div class="dlg-actions">
-        <button type="button" class="btn ghost" data-close>Cancelar</button>
+        <button type="button" class="btn ghost" data-close>${esc(cancelLabel)}</button>
         <button type="submit" class="btn ${danger ? 'danger' : 'primary'}">${esc(okLabel)}</button>
       </div>`, async () => {
       dlg.close();
@@ -548,9 +549,30 @@ $('#reset-day').addEventListener('click', async () => {
 // ------------------------------------------------------------
 // Arranque
 // ------------------------------------------------------------
-if (token) {
+// ------------------------------------------------------------
+// Vistas: Pedidos / Carta (se recuerda en la dirección: #pedidos o #carta)
+// ------------------------------------------------------------
+function setView(view) {
+  const v = view === 'carta' ? 'carta' : 'pedidos';
+  $('#view-orders').hidden = v !== 'pedidos';
+  $('#view-menu').hidden = v !== 'carta';
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-current', b.dataset.view === v ? 'page' : 'false'));
+  $('#reset-day').hidden = v !== 'carta';
+  if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
+initOrdersUi();
+
+function showApp() {
   $('#app').hidden = false;
+  setView(location.hash.slice(1));
   load().catch(() => {});
+  startOrders({ api, toast, confirmBox: (t, x, ok, danger) => confirmBox(t, x, ok, danger, 'No, volver') });
+}
+
+if (token) {
+  showApp();
 } else {
   showLogin();
 }

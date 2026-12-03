@@ -1,0 +1,323 @@
+// Panel del dueño: pantalla de pedidos (tablero en vivo con aviso de pedidos nuevos).
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
+
+const COLUMNS = [
+  { status: 'pending', title: 'Recibidos', hint: 'Por empezar', next: 'preparing', nextLabel: 'Empezar a preparar' },
+  { status: 'preparing', title: 'Preparando', hint: 'En la cocina', next: 'ready', nextLabel: 'Marcar listo' },
+  { status: 'ready', title: 'Listos', hint: 'Para recoger o en camino', next: 'delivered', nextLabel: 'Entregado' },
+];
+const BACK = { preparing: 'pending', ready: 'preparing', delivered: 'ready' };
+const STATUS_LABEL = { pending: 'Recibido', preparing: 'Preparando', ready: 'Listo', delivered: 'Entregado', cancelled: 'Cancelado' };
+const TYPE_LABEL = {
+  portion: 'Porciones',
+  crema: 'Cremas',
+  extra: 'Para acompañar',
+  ingredient: 'Ingredientes',
+  sauce: 'Salsas',
+  side: 'Acompañamiento',
+  drink: 'Bebidas',
+};
+const POLL_MS = 6000;
+const LATE_MIN = 15; // un pedido recibido hace más de esto se marca en rojo
+
+let deps = null; // { api, toast, confirmBox }
+let state = { date: today(), data: null, version: '', lastId: null, kind: 'all', q: '', fresh: new Set() };
+let timer = null;
+let tick = null;
+let busy = false;
+let audio = null;
+let sound = localStorage.getItem('pp_admin_sound') !== 'off';
+
+function today() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+const isToday = () => state.date === today();
+
+function minutesAgo(ts) {
+  return Math.max(0, Math.round((Date.now() - new Date(ts).getTime()) / 60000));
+}
+function agoText(ts) {
+  const m = minutesAgo(ts);
+  if (m < 1) return 'ahora';
+  if (m < 60) return `hace ${m} min`;
+  return new Date(ts).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+}
+const waLink = (phone) => {
+  const digits = String(phone).replace(/\D/g, '');
+  return `https://wa.me/${digits.length === 9 ? '51' + digits : digits}`;
+};
+
+// ------------------------------------------------------------
+// Sonido de pedido nuevo (se habilita con el primer clic: lo exige el navegador)
+// ------------------------------------------------------------
+function unlockAudio() {
+  if (audio) return;
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+  } catch {
+    audio = null;
+  }
+}
+function chime() {
+  if (!sound || !audio) return;
+  audio.resume?.();
+  const t0 = audio.currentTime;
+  [880, 1175, 1568].forEach((f, i) => {
+    const o = audio.createOscillator();
+    const g = audio.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + i * 0.16);
+    g.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.16 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.16 + 0.45);
+    o.connect(g).connect(audio.destination);
+    o.start(t0 + i * 0.16);
+    o.stop(t0 + i * 0.16 + 0.5);
+  });
+}
+
+// ------------------------------------------------------------
+// Carga y sondeo
+// ------------------------------------------------------------
+async function fetchOrders({ force = false } = {}) {
+  if (busy) return;
+  busy = true;
+  try {
+    const v = force ? '' : state.version;
+    const r = await deps.api(`/orders?date=${state.date}${v ? `&v=${encodeURIComponent(v)}` : ''}`);
+    $('#ord-live')?.classList.remove('off');
+    if (r.unchanged) return;
+    const prevLast = state.lastId;
+    state.version = r.version;
+    state.data = r;
+    if (prevLast != null && isToday() && r.lastId > prevLast) {
+      const nuevos = r.orders.filter((o) => o.id > prevLast);
+      nuevos.forEach((o) => state.fresh.add(o.id));
+      chime();
+      deps.toast(nuevos.length === 1 ? `🛎️ Nuevo pedido ${nuevos[0].number} · ${soles(nuevos[0].total)}` : `🛎️ ${nuevos.length} pedidos nuevos`);
+    }
+    state.lastId = r.lastId;
+    render();
+  } catch (err) {
+    $('#ord-live')?.classList.add('off');
+    if (err.message !== 'sesión') console.warn('Pedidos:', err.message);
+  } finally {
+    busy = false;
+  }
+}
+
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    await fetchOrders();
+    schedule();
+  }, document.hidden ? POLL_MS * 5 : POLL_MS);
+}
+
+export function startOrders(d) {
+  deps = d;
+  state = { ...state, data: null, version: '', lastId: null };
+  fetchOrders({ force: true });
+  schedule();
+  clearInterval(tick);
+  tick = setInterval(updateClock, 30000);
+}
+
+export function stopOrders() {
+  clearTimeout(timer);
+  clearInterval(tick);
+  timer = tick = null;
+  document.title = 'Panel del dueño — Poke Pal';
+}
+
+// ------------------------------------------------------------
+// Pintar
+// ------------------------------------------------------------
+function visibleOrders() {
+  const q = state.q.trim().toLowerCase();
+  return (state.data?.orders || []).filter((o) => {
+    if (state.kind !== 'all' && o.kind !== state.kind) return false;
+    if (!q) return true;
+    return [o.number, o.name, o.phone, o.username].some((v) => String(v || '').toLowerCase().includes(q));
+  });
+}
+
+function itemsHtml(o) {
+  const plate = o.items.find((i) => i.type === 'plate' || i.type === 'base');
+  const groups = new Map();
+  for (const it of o.items) {
+    if (it === plate) continue;
+    const label = TYPE_LABEL[it.type] || 'Otros';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(it);
+  }
+  return `${plate ? `<p class="oc-plate">🍽️ ${esc(plate.name)}</p>` : ''}
+    ${[...groups]
+      .map(([label, list]) => `<div class="oc-group"><span class="oc-glabel">${esc(label)}</span><ul>${list
+        .map((it) => `<li>${it.quantity > 1 ? `<b>${it.quantity}×</b> ` : ''}${esc(it.name)}</li>`)
+        .join('')}</ul></div>`)
+      .join('')}`;
+}
+
+function cardHtml(o) {
+  const col = COLUMNS.find((c) => c.status === o.status);
+  const late = o.status === 'pending' && isToday() && minutesAgo(o.createdAt) >= LATE_MIN;
+  const back = BACK[o.status];
+  const closed = o.status === 'delivered' || o.status === 'cancelled';
+  return `<article class="oc${state.fresh.has(o.id) ? ' fresh' : ''}${late ? ' late' : ''}${o.status === 'cancelled' ? ' cancelled' : ''}" data-id="${o.id}" data-status="${o.status}">
+      <header class="oc-head">
+        <span class="oc-num">#${esc(o.number)}</span>
+        <span class="oc-kind k-${esc(o.kind)}">${o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span>
+        <span class="oc-ago" data-ts="${esc(o.createdAt)}" title="${esc(new Date(o.createdAt).toLocaleString('es-PE'))}">${agoText(o.createdAt)}</span>
+      </header>
+      <div class="oc-who">
+        <p class="oc-name">${esc(o.name)}${o.username ? ` <small>@${esc(o.username)}</small>` : ''}</p>
+        <p class="oc-contact">
+          <a href="tel:${esc(o.phone)}">📞 ${esc(o.phone)}</a>
+          <a href="${esc(waLink(o.phone))}" target="_blank" rel="noopener">WhatsApp ↗</a>
+        </p>
+        <p class="oc-where ${o.deliveryMode}">${o.deliveryMode === 'delivery' ? '🛵 Delivery' : '🛍️ Recoge'} · ${esc(o.location)}</p>
+      </div>
+      <div class="oc-items">${itemsHtml(o)}</div>
+      <footer class="oc-foot">
+        <div class="oc-total"><span>Total</span><strong>${soles(o.total)}</strong>
+          ${o.deliveryFee ? `<small>incl. delivery ${soles(o.deliveryFee)}</small>` : ''}${o.tip ? `<small>propina ${soles(o.tip)}</small>` : ''}</div>
+        ${closed ? `<span class="oc-state s-${o.status}">${STATUS_LABEL[o.status]}</span>` : ''}
+        <div class="oc-actions">
+          ${col ? `<button type="button" class="btn primary small" data-move="${col.next}">${col.nextLabel}</button>` : ''}
+          ${back ? `<button type="button" class="btn ghost small icon" data-move="${back}" title="Volver a “${STATUS_LABEL[back]}”" aria-label="Volver a ${STATUS_LABEL[back]}">↩</button>` : ''}
+          ${!closed ? `<button type="button" class="btn danger ghost small" data-cancel>Cancelar</button>` : ''}
+        </div>
+      </footer>
+    </article>`;
+}
+
+function render() {
+  const root = $('#view-orders');
+  if (!root || !state.data) return;
+  const s = state.data.summary;
+  $('#ord-stats').innerHTML = `
+    <div class="stat"><span>Pedidos</span><strong>${s.count}</strong></div>
+    <div class="stat"><span>Ventas</span><strong>${soles(s.sales)}</strong><small>sin cancelados</small></div>
+    <div class="stat"><span>Ticket promedio</span><strong>${soles(s.avgTicket)}</strong></div>
+    <div class="stat hot"><span>Por atender</span><strong>${s.active}</strong></div>`;
+
+  const list = visibleOrders();
+  $('#ord-board').innerHTML = COLUMNS.map((c) => {
+    const items = list.filter((o) => o.status === c.status).sort((a, b) => a.id - b.id); // el más antiguo primero
+    return `<section class="col col-${c.status}" aria-label="${c.title}">
+        <header class="col-head"><h3>${c.title}</h3><span class="col-n">${items.length}</span><small>${c.hint}</small></header>
+        <div class="col-body">${items.length ? items.map(cardHtml).join('') : `<p class="col-empty">${c.status === 'pending' ? 'Sin pedidos nuevos' : 'Nada por aquí'}</p>`}</div>
+      </section>`;
+  }).join('');
+
+  const closed = list.filter((o) => o.status === 'delivered' || o.status === 'cancelled');
+  const done = $('#ord-done');
+  done.hidden = closed.length === 0;
+  $('#ord-done-n').textContent = `${s.byStatus.delivered} entregados · ${s.byStatus.cancelled} cancelados`;
+  $('#ord-done-list').innerHTML = closed.map(cardHtml).join('');
+
+  $('#ord-empty').hidden = s.count > 0;
+  const n = s.byStatus.pending;
+  const badge = $('#orders-badge');
+  badge.textContent = s.active || '';
+  badge.hidden = !isToday() || !s.active;
+  document.title = isToday() && n ? `(${n}) Pedidos — Poke Pal` : 'Panel del dueño — Poke Pal';
+}
+
+function updateClock() {
+  document.querySelectorAll('.oc-ago[data-ts]').forEach((el) => (el.textContent = agoText(el.dataset.ts)));
+  if (isToday()) render(); // los atrasados cambian de color
+}
+
+// ------------------------------------------------------------
+// Acciones
+// ------------------------------------------------------------
+async function move(id, to, from) {
+  try {
+    await deps.api(`/orders/${id}/status`, { method: 'PUT', body: { status: to, from } });
+    state.fresh.delete(id);
+    const o = state.data.orders.find((x) => x.id === id);
+    deps.toast(to === 'cancelled' ? `Pedido ${o?.number} cancelado. Sus porciones volvieron a las bandejas.` : `${o?.number}: ${STATUS_LABEL[to]}.`);
+  } catch (err) {
+    if (err.message !== 'sesión') deps.toast(err.message, true);
+  }
+  await fetchOrders({ force: true });
+}
+
+export function initOrdersUi() {
+  const root = $('#view-orders');
+  const dateInput = $('#ord-date');
+  dateInput.value = state.date;
+  dateInput.max = today();
+  dateInput.addEventListener('change', () => {
+    state.date = dateInput.value || today();
+    state.lastId = null;
+    state.fresh.clear();
+    fetchOrders({ force: true });
+  });
+  $('#ord-today').addEventListener('click', () => {
+    dateInput.value = state.date = today();
+    state.lastId = null;
+    fetchOrders({ force: true });
+  });
+  $('#ord-search').addEventListener('input', (e) => {
+    state.q = e.target.value;
+    render();
+  });
+  root.querySelectorAll('[data-kind]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.kind = b.dataset.kind;
+      root.querySelectorAll('[data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      render();
+    }),
+  );
+  const soundBtn = $('#ord-sound');
+  const paintSound = () => {
+    soundBtn.textContent = sound ? '🔔 Sonido' : '🔕 Sin sonido';
+    soundBtn.setAttribute('aria-pressed', String(sound));
+  };
+  paintSound();
+  soundBtn.addEventListener('click', () => {
+    sound = !sound;
+    localStorage.setItem('pp_admin_sound', sound ? 'on' : 'off');
+    paintSound();
+    unlockAudio();
+    if (sound) chime(); // para que el dueño sepa cómo suena
+  });
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+  document.addEventListener('keydown', unlockAudio, { once: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && timer) {
+      fetchOrders();
+      schedule();
+    }
+  });
+
+  root.addEventListener('click', async (e) => {
+    const card = e.target.closest('.oc');
+    if (!card) return;
+    const id = Number(card.dataset.id);
+    const from = card.dataset.status;
+    const mv = e.target.closest('[data-move]');
+    if (mv) {
+      mv.disabled = true;
+      return move(id, mv.dataset.move, from);
+    }
+    if (e.target.closest('[data-cancel]')) {
+      const o = state.data.orders.find((x) => x.id === id);
+      const ok = await deps.confirmBox(
+        `Cancelar ${o.number}`,
+        `Se cancelará el pedido de ${o.name} (${soles(o.total)}) y sus porciones vuelven a las bandejas. No se puede deshacer.`,
+        'Cancelar pedido',
+        true,
+      );
+      if (ok) move(id, 'cancelled', from);
+      return;
+    }
+    if (state.fresh.delete(id)) card.classList.remove('fresh');
+  });
+}

@@ -109,7 +109,7 @@ accountsRouter.post(
     if (username === config.adminUser) {
       const r = checkAdminPassword(req.ip, password);
       if (!r.ok) return res.status(r.status).json({ error: r.error });
-      return res.json({ admin: true, ...issueAdminToken() });
+      return res.json({ admin: true, ...(await issueAdminToken()) });
     }
 
     if (blocked(req.ip)) return res.status(429).json({ error: 'Demasiados intentos. Espera un minuto.' });

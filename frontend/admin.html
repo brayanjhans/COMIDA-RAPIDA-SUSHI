@@ -29,6 +29,10 @@
     <header class="top">
       <p class="brand small">POKE PAL</p>
       <h1>Panel del dueño</h1>
+      <nav class="views" aria-label="Secciones del panel">
+        <button type="button" data-view="pedidos">🧾 Pedidos <span id="orders-badge" class="views-badge" hidden></span></button>
+        <button type="button" data-view="carta">🍽️ Carta</button>
+      </nav>
       <div class="top-actions">
         <button id="reset-day" type="button" class="btn ghost" title="Vuelve a llenar todas las bandejas con las porciones del día">🌅 Nuevo día</button>
         <a href="/" target="_blank" rel="noopener" class="btn ghost">Ver la tienda ↗</a>
@@ -36,7 +40,35 @@
       </div>
     </header>
 
-    <div class="layout">
+    <!-- Pedidos -->
+    <section id="view-orders" class="orders" hidden>
+      <div class="ord-bar">
+        <div class="ord-title">
+          <h2>Pedidos</h2>
+          <span id="ord-live" class="live" title="Se actualiza sola cada pocos segundos">En vivo</span>
+        </div>
+        <div class="ord-tools">
+          <label class="ord-date">Día <input id="ord-date" type="date" /></label>
+          <button id="ord-today" type="button" class="btn ghost small">Hoy</button>
+          <div class="seg" role="group" aria-label="Tipo de pedido">
+            <button type="button" data-kind="all" aria-pressed="true">Todos</button>
+            <button type="button" data-kind="bufe" aria-pressed="false">Bufé</button>
+            <button type="button" data-kind="nikkei" aria-pressed="false">Nikkei</button>
+          </div>
+          <input id="ord-search" type="search" placeholder="Buscar nombre, número o celular" aria-label="Buscar pedido" />
+          <button id="ord-sound" type="button" class="btn ghost small" aria-pressed="true">🔔 Sonido</button>
+        </div>
+      </div>
+      <div id="ord-stats" class="stats"></div>
+      <p id="ord-empty" class="ord-empty" hidden>Todavía no hay pedidos este día. Cuando entre uno, aparecerá aquí con un sonido.</p>
+      <div id="ord-board" class="board"></div>
+      <details id="ord-done" class="done" hidden>
+        <summary>Entregados y cancelados <span id="ord-done-n" class="muted"></span></summary>
+        <div id="ord-done-list" class="done-list"></div>
+      </details>
+    </section>
+
+    <div id="view-menu" class="layout" hidden>
       <aside class="side" aria-label="Secciones de la carta">
         <div id="cat-groups"></div>
         <button id="new-cat" type="button" class="btn primary full">+ Nueva sección</button>

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { invalidateMenu } from './catalog.js';
 import { pool } from './db.js';
+import { adminOrdersRouter } from './adminOrders.js';
 import sharp from 'sharp';
 import { customLevels } from './catalogData.js';
 import { cutout, levelPath, LEVELS, toWebp, trayLevels } from './images.js';
@@ -23,13 +24,14 @@ const fileForUrl = (url) =>
 export const adminRouter = express.Router();
 
 // ------------------------------------------------------------
-// Sesión: clave en backend/.env -> token en memoria (8 h)
+// Sesión: clave en backend/.env -> token guardado en MySQL (solo su hash, 12 h)
 // ------------------------------------------------------------
-const SESSION_MS = 8 * 60 * 60 * 1000;
-const sessions = new Map(); // token -> vence
+const SESSION_MS = 12 * 60 * 60 * 1000;
 const failures = new Map(); // ip -> { n, until }
 
 const sha = (s) => createHash('sha256').update(String(s)).digest();
+const tokenHash = (t) => createHash('sha256').update(String(t)).digest('hex');
+const bearer = (req) => (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
 
 /** Revisa la clave del dueño con bloqueo tras 5 intentos fallidos por IP. Devuelve { ok, status, error }. */
 export function checkAdminPassword(ip, password) {
@@ -47,33 +49,47 @@ export function checkAdminPassword(ip, password) {
   return { ok: true };
 }
 
-export function issueAdminToken() {
+export async function issueAdminToken() {
   const token = randomBytes(24).toString('hex');
-  sessions.set(token, Date.now() + SESSION_MS);
+  await pool.execute('DELETE FROM admin_sessions WHERE expires_at < NOW()'); // limpieza de las vencidas
+  await pool.execute('INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)', [
+    tokenHash(token),
+    new Date(Date.now() + SESSION_MS),
+  ]);
   return { token, expiresIn: SESSION_MS };
 }
 
-adminRouter.post('/login', express.json({ limit: '2kb' }), (req, res) => {
+adminRouter.post('/login', express.json({ limit: '2kb' }), async (req, res) => {
   const r = checkAdminPassword(req.ip, req.body?.password);
   if (!r.ok) return res.status(r.status).json({ error: r.status === 401 ? 'Clave incorrecta.' : r.error });
-  res.json(issueAdminToken());
+  try {
+    res.json(await issueAdminToken());
+  } catch (err) {
+    console.error('Admin login:', err.message);
+    res.status(500).json({ error: 'No se pudo entrar. Intenta de nuevo.' });
+  }
 });
 
-function requireAdmin(req, res, next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const exp = sessions.get(token);
-  if (!exp || exp < Date.now()) {
-    sessions.delete(token);
-    return res.status(401).json({ error: 'Tu sesión venció. Vuelve a entrar.' });
+async function requireAdmin(req, res, next) {
+  const token = bearer(req);
+  try {
+    const [[row]] = token
+      ? await pool.execute('SELECT 1 AS ok FROM admin_sessions WHERE token_hash = ? AND expires_at > NOW()', [tokenHash(token)])
+      : [[]];
+    if (!row) return res.status(401).json({ error: 'Tu sesión venció. Vuelve a entrar.' });
+    next();
+  } catch (err) {
+    console.error('Admin sesión:', err.message);
+    res.status(503).json({ error: 'No hay conexión con la base de datos.' });
   }
-  next();
 }
 
 adminRouter.use(requireAdmin);
-adminRouter.post('/logout', (req, res) => {
-  sessions.delete((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+adminRouter.post('/logout', async (req, res) => {
+  await pool.execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash(bearer(req))]).catch(() => {});
   res.json({ ok: true });
 });
+adminRouter.use('/orders', adminOrdersRouter);
 
 const wrap = (fn) => async (req, res) => {
   try {
