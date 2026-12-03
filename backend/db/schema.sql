@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS orders (
   courier_lat    DECIMAL(9, 6) NULL,
   courier_lng    DECIMAL(9, 6) NULL,
   courier_at     DATETIME     NULL,
+  courier_name   VARCHAR(40)  NULL,
   tip_pct        TINYINT UNSIGNED NOT NULL DEFAULT 0,
   subtotal       DECIMAL(10, 2) NOT NULL,
   delivery_fee   DECIMAL(10, 2) NOT NULL DEFAULT 0,

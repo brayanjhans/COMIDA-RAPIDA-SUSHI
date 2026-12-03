@@ -1,6 +1,6 @@
 // Página del repartidor: abre el enlace que le pasa el dueño (/repartidor.html#PP-2489.<código>),
 // ve a dónde va y comparte su ubicación para que el cliente lo siga en el mapa.
-import { directionsUrl, fit, makeMap, marker } from './mapa.js';
+import { bearing, directionsUrl, fit, makeMap, marker, setHeading } from './mapa.js';
 
 const API = '/api/courier';
 const $ = (s) => document.querySelector(s);
@@ -8,6 +8,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
 const STATUS = { pending: 'Recibido', preparing: 'Preparando', ready: 'Listo para salir', delivered: 'Entregado', cancelled: 'Cancelado' };
 const SEND_EVERY_MS = 5000;
+const NAME_KEY = 'pp_repartidor_nombre';
 
 const [number, token] = decodeURIComponent(location.hash.slice(1)).split('.');
 // El código no se queda en el historial ni se envía a otros sitios
@@ -92,7 +93,12 @@ function paint() {
 async function send(pos, force = false) {
   lastPos = pos;
   const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-  if (marks.moto) marks.moto.setLatLng([p.lat, p.lng]);
+  const name = $('#rp-name-input').value.trim();
+  if (marks.moto) {
+    const prev = marks.moto.getLatLng();
+    if (prev.distanceTo([p.lat, p.lng]) > 3) setHeading(marks.moto, bearing({ lat: prev.lat, lng: prev.lng }, p));
+    marks.moto.setLatLng([p.lat, p.lng]);
+  }
   else if (map) {
     marks.moto = marker(map, p, 'moto');
     fit(map, [order?.dest, p]);
@@ -100,7 +106,7 @@ async function send(pos, force = false) {
   if (!force && Date.now() - lastSent < SEND_EVERY_MS) return;
   lastSent = Date.now();
   try {
-    const r = await fetch(`${API}/${encodeURIComponent(number)}/location`, { method: 'POST', headers, body: JSON.stringify(p) });
+    const r = await fetch(`${API}/${encodeURIComponent(number)}/location`, { method: 'POST', headers, body: JSON.stringify({ ...p, name }) });
     const j = await r.json().catch(() => ({}));
     if (r.status === 409) {
       $('#rp-share-info').textContent = j.error || 'El pedido aún no está listo para salir.';
@@ -151,6 +157,12 @@ function stopSharing() {
   $('#rp-share').classList.remove('on');
 }
 
+const nameInput = $('#rp-name-input');
+nameInput.value = localStorage.getItem(NAME_KEY) || '';
+nameInput.addEventListener('change', () => {
+  localStorage.setItem(NAME_KEY, nameInput.value.trim());
+  if (watchId != null && lastPos) send(lastPos, true);
+});
 $('#rp-share').addEventListener('click', () => (watchId == null ? startSharing() : stopSharing()));
 // Al volver a la página se reenvía la última posición (el celular pudo pausar la página)
 document.addEventListener('visibilitychange', async () => {

@@ -66,6 +66,7 @@ try {
     ['orders', 'courier_lat', 'DECIMAL(9, 6) NULL AFTER courier_hash'],
     ['orders', 'courier_lng', 'DECIMAL(9, 6) NULL AFTER courier_lat'],
     ['orders', 'courier_at', 'DATETIME NULL AFTER courier_lng'],
+    ['orders', 'courier_name', 'VARCHAR(40) NULL AFTER courier_at'],
     ['customers', 'address_ref', 'VARCHAR(150) NULL AFTER location'],
     ['customers', 'lat', 'DECIMAL(9, 6) NULL AFTER address_ref'],
     ['customers', 'lng', 'DECIMAL(9, 6) NULL AFTER lat'],

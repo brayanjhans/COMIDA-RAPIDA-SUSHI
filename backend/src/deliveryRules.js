@@ -62,3 +62,15 @@ export function validateDelivery(body, { radiusKm = DELIVERY_RADIUS_KM, stores =
   }
   return { ok: true, value: { location, addressRef: addressRef || null, lat: point?.lat ?? null, lng: point?.lng ?? null } };
 }
+
+/** Minutos que tarda la cocina: lo dice el local ("listo en 15 min") o PREP_MINUTES (15 por defecto). */
+export function prepMinutes(location) {
+  const m = /listo en (\d{1,3}) ?min/i.exec(String(location || ''));
+  return m ? Number(m[1]) : Number(process.env.PREP_MINUTES) || 15;
+}
+
+/** Hora estimada en que la cocina termina (nunca antes de "ahora + 2 min" si aún no está listo). */
+export function readyAt(createdAt, location, now = Date.now()) {
+  const t = new Date(createdAt).getTime() + prepMinutes(location) * 60_000;
+  return new Date(Math.max(t, now + 2 * 60_000));
+}

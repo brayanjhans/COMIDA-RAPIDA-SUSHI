@@ -4,7 +4,8 @@ import express from 'express';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { customerFromRequest } from './accounts.js';
 import { pool } from './db.js';
-import { cleanPoint, nearestStore, STORES } from './deliveryRules.js';
+import { cleanPoint, nearestStore, readyAt, STORES } from './deliveryRules.js';
+import { route } from './routing.js';
 
 export const sha256Hex = (s) => createHash('sha256').update(String(s)).digest('hex');
 const safeEqualHex = (a, b) =>
@@ -24,7 +25,7 @@ const num = (v) => (v == null ? null : Number(v));
 const ORDER_COLUMNS = `id, order_number AS number, status, delivery_mode AS deliveryMode, location, address_ref AS addressRef,
   dest_lat AS destLat, dest_lng AS destLng, total, delivery_fee AS deliveryFee, customer_id AS customerId,
   customer_name AS name, customer_phone AS phone, track_hash AS trackHash, courier_hash AS courierHash,
-  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, created_at AS createdAt, updated_at AS updatedAt`;
+  courier_lat AS courierLat, courier_lng AS courierLng, courier_at AS courierAt, courier_name AS courierName, created_at AS createdAt, updated_at AS updatedAt`;
 
 async function findOrder(number) {
   if (!NUMBER_RE.test(number)) return null;
@@ -49,6 +50,33 @@ function mapData(o) {
   return { dest, store: store && { name: store.name, lat: store.lat, lng: store.lng }, courier };
 }
 
+/**
+ * Estilo Uber: hora estimada y ruta por las calles.
+ * - En cocina: hora en que estará listo (+ el viaje si es delivery).
+ * - En camino: ruta desde el repartidor (o desde el local) hasta la casa y minutos que faltan.
+ */
+async function etaData(o, m) {
+  const now = Date.now();
+  if (o.status === 'pending' || o.status === 'preparing') {
+    const ready = readyAt(o.createdAt, o.deliveryMode === 'pickup' ? o.location : m.store?.name, now);
+    if (o.deliveryMode === 'pickup' || !m.dest || !m.store) return { eta: { kind: 'ready', at: ready } };
+    const r = await route(m.store, m.dest);
+    return { eta: { kind: 'arrive', at: new Date(ready.getTime() + r.minutes * 60_000), km: round1(r.km) }, route: r.coords };
+  }
+  if (o.status === 'ready' && o.deliveryMode === 'delivery' && m.dest) {
+    const from = m.courier || m.store;
+    if (!from) return {};
+    const r = await route(from, m.dest);
+    const minutes = Math.max(1, Math.round(r.minutes));
+    return {
+      eta: { kind: 'arrive', at: new Date(now + minutes * 60_000), minutes, km: round1(r.km), live: Boolean(m.courier) },
+      route: r.coords,
+    };
+  }
+  return {};
+}
+const round1 = (n) => Math.round(n * 10) / 10;
+
 const wrap = (fn) => async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
@@ -72,6 +100,7 @@ trackRouter.get('/:number/track', wrap(async (req, res) => {
   let allowed = Boolean(token && safeEqualHex(sha256Hex(token), o.trackHash));
   if (!allowed && o.customerId) allowed = (await customerFromRequest(req).catch(() => null))?.id === o.customerId;
   if (!allowed) return notFound(res);
+  const m = mapData(o);
   res.json({
     number: o.number,
     status: o.status,
@@ -81,7 +110,9 @@ trackRouter.get('/:number/track', wrap(async (req, res) => {
     total: Number(o.total),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
-    ...mapData(o),
+    courierName: o.deliveryMode === 'delivery' ? o.courierName || null : null,
+    ...m,
+    ...(await etaData(o, m)),
   });
 }));
 
@@ -112,6 +143,7 @@ courierRouter.get('/:number', wrap(async (req, res) => {
     location: o.location,
     addressRef: o.addressRef,
     total: Number(o.total),
+    courierName: o.courierName,
     items,
     ...mapData({ ...o, courierAt: null }),
   });
@@ -128,6 +160,11 @@ courierRouter.post('/:number/location', express.json({ limit: '1kb' }), wrap(asy
   }
   const p = cleanPoint(req.body?.lat, req.body?.lng);
   if (!p) return res.status(400).json({ error: 'Ubicación no válida.' });
+  // Nombre del repartidor (lo ve el cliente: "Carlos va en camino")
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  if (name && name !== o.courierName) {
+    await pool.execute('UPDATE orders SET courier_name = ?, updated_at = updated_at WHERE id = ?', [name, o.id]);
+  }
   // updated_at = updated_at: mover al repartidor no cuenta como "cambio del pedido" para el panel
   await pool.execute(
     `UPDATE orders SET courier_lat = ?, courier_lng = ?, courier_at = NOW(), updated_at = updated_at

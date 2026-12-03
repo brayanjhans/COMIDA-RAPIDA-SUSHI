@@ -81,3 +81,8 @@ body { font: 500 16px/1.35 'Fredoka', system-ui, sans-serif; color: var(--ink); 
 .rp-confirm { background: #fff; border-radius: 16px; padding: 0.9rem; text-align: center; box-shadow: 0 6px 20px rgba(15, 59, 62, 0.1); }
 .rp-confirm p { margin: 0 0 0.7rem; font-weight: 700; }
 .rp-confirm div { display: flex; gap: 0.5rem; justify-content: center; }
+
+.rp-namefield { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.92rem; }
+.rp-namefield small { font-weight: 500; color: var(--muted); }
+.rp-namefield input { border: 2px solid var(--teal-l); border-radius: 12px; padding: 0.6rem 0.8rem; font: inherit; font-size: 16px; background: #fff; }
+.rp-namefield input:focus { outline: none; border-color: var(--teal); }

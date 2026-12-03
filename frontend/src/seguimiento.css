@@ -1,24 +1,60 @@
 /* Dirección de delivery con mapa, seguimiento del pedido y botón flotante "Mi pedido". */
 
-/* Pines del mapa (emoji en una burbuja) */
-.map-pin { background: none; border: 0; }
+/* Pines del mapa: gota con ícono dibujado y etiqueta opcional ("Llega 11:47") */
+.map-pin { background: none; border: 0; display: grid; justify-items: center; align-content: end; }
 .map-pin span {
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 50% 50% 50% 4px;
-  transform: rotate(-45deg);
-  background: #fff;
-  box-shadow: 0 4px 10px rgba(8, 30, 32, 0.35);
-  border: 3px solid var(--teal, #0d6a6e);
-  font-size: 18px;
-  line-height: 1;
+  border-radius: 50% 50% 50% 6px;
+  rotate: -45deg;
+  background: var(--teal, #0d6a6e);
+  color: #fff;
+  border: 3px solid #fff;
+  box-shadow: 0 6px 14px rgba(8, 30, 32, 0.35);
 }
-.map-pin.pin-casa span { border-color: var(--coral, #f2766a); }
-.map-pin.pin-moto span { border-color: #2f8f5b; animation: pinBob 1.6s ease-in-out infinite; }
-.map-pin i { font-style: normal; transform: rotate(45deg); display: block; }
-@keyframes pinBob { 50% { translate: 0 -3px; } }
+.map-pin svg { width: 20px; height: 20px; rotate: 45deg; }
+.map-pin.pin-local span { background: var(--coral, #f2766a); }
+.pin-label {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--ink, #0f3b3e);
+  color: #fff;
+  font: 700 13px/1 'Fredoka', system-ui, sans-serif;
+  box-shadow: 0 4px 12px rgba(8, 30, 32, 0.3);
+}
+.pin-label::after { content: ''; position: absolute; left: 50%; top: 100%; translate: -50% 0; border: 6px solid transparent; border-top-color: var(--ink, #0f3b3e); }
+
+/* En Google Maps el pin es un elemento propio: mismo tamaño que en Leaflet */
+.map-pin.gm { position: relative; width: 40px; height: 48px; }
+.map-moto.gm { position: relative; width: 56px; height: 56px; translate: 0 50%; }
+.ub-map.is-google { cursor: auto; }
+
+/* Repartidor: foto de la moto vista desde arriba, gira hacia donde va */
+.map-moto { background: none; border: 0; }
+.mm-halo { position: absolute; inset: 6px; border-radius: 50%; background: rgba(13, 106, 110, 0.25); animation: mmHalo 2s ease-out infinite; }
+@keyframes mmHalo { 0% { scale: 0.5; opacity: 1; } 100% { scale: 1.6; opacity: 0; } }
+.mm-img {
+  --deg: 0deg;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 64px;
+  width: auto;
+  translate: -50% -50%;
+  rotate: var(--deg);
+  transition: rotate 0.8s ease;
+  filter: drop-shadow(0 3px 4px rgba(8, 30, 32, 0.45));
+  pointer-events: none;
+}
+/* Colores del mapa más suaves para que resalten la ruta y los pines */
+.ub-map .leaflet-tile-pane, .rp-map .leaflet-tile-pane { filter: saturate(0.45) brightness(1.05) contrast(0.92); }
 .leaflet-container { font-family: 'Fredoka', system-ui, sans-serif; }
 .leaflet-control-attribution { font-size: 10px; }
 
@@ -58,50 +94,122 @@
 .co-map-hint.ok { color: #2f8f5b; opacity: 1; font-weight: 600; }
 
 /* ------------------------------------------------------------
-   Widget de seguimiento (tamaños en em: se adapta a donde se monte)
+   Seguimiento estilo Uber (tamaños en em: se adapta a donde se monte)
    ------------------------------------------------------------ */
 #co-track { font-size: calc(0.9 * var(--u)); margin: 0 0 calc(1.2 * var(--u)); text-align: left; }
 #co-track:empty { display: none; }
-.trk { display: grid; gap: 0.7em; }
-.trk-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; }
-.trk-steps::before {
+
+.ub { position: relative; color: var(--ink, #0f3b3e); }
+.ub-map-wrap { position: relative; overflow: hidden; background: #e8efe9; }
+.ub-map { width: 100%; height: 100%; }
+.ub-recenter {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 500;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 0;
+  background: #fff;
+  color: var(--ink, #0f3b3e);
+  font-size: 22px;
+  box-shadow: 0 3px 10px rgba(8, 30, 32, 0.3);
+  cursor: pointer;
+}
+.ub-sheet { display: grid; gap: 0.45em; }
+.ub-courier[hidden], .ub-dir[hidden], .ub-recenter[hidden] { display: none !important; }
+.ub-grip { display: none; }
+.ub-title { margin: 0; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 1.85em; line-height: 1.05; letter-spacing: 0.005em; }
+.ub-sub { margin: 0; font-weight: 500; color: rgba(15, 59, 62, 0.75); line-height: 1.3; }
+.ub-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35em; margin: 0.35em 0 0; }
+.ub-bars i { height: 0.32em; border-radius: 9px; background: rgba(15, 59, 62, 0.14); position: relative; overflow: hidden; }
+.ub-bars i.done { background: var(--teal, #0d6a6e); }
+.ub-bars i.now { background: rgba(13, 106, 110, 0.25); }
+.ub-bars i.now::after {
   content: '';
   position: absolute;
-  left: 12.5%;
-  right: 12.5%;
-  top: 0.95em;
-  height: 0.22em;
-  background: rgba(13, 106, 110, 0.18);
-  border-radius: 9px;
+  inset: 0;
+  width: 45%;
+  border-radius: inherit;
+  background: var(--teal, #0d6a6e);
+  animation: ubLoad 1.5s ease-in-out infinite;
 }
-.trk-steps li { position: relative; display: grid; justify-items: center; gap: 0.3em; text-align: center; font-size: 0.86em; font-weight: 600; color: rgba(15, 59, 62, 0.55); }
-.trk-bullet {
-  width: 2.1em;
-  height: 2.1em;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #fff;
-  border: 0.18em solid rgba(13, 106, 110, 0.25);
+@keyframes ubLoad { 0% { translate: -100% 0; } 100% { translate: 230% 0; } }
+.ub[data-status='delivered'] .ub-bars i { background: #2f8f5b; }
+.ub[data-status='cancelled'] .ub-title { color: var(--coral-d, #e05d50); }
+.ub[data-status='cancelled'] .ub-bars { opacity: 0.35; }
+.ub-stage { margin: 0; font-size: 0.82em; font-weight: 600; color: rgba(15, 59, 62, 0.6); }
+.ub-stage:empty { display: none; }
+.ub-courier {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.6em 0.8em 0.6em 0.6em;
+  margin-top: 0.3em;
+  border-radius: 1em;
+  background: #f4f8f7;
+  border: 1px solid rgba(15, 59, 62, 0.08);
+}
+.ub-ava { flex: none; width: 3em; height: 3em; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: linear-gradient(160deg, #e3f1ef, #c9e4e0); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(8, 30, 32, 0.15); }
+.ub-ava img { height: 2.6em; rotate: 90deg; filter: drop-shadow(0 2px 2px rgba(8, 30, 32, 0.3)); }
+.ub-live { margin-left: auto; padding: 0.25em 0.6em; border-radius: 999px; background: #dff3e7; color: #23774a; font-size: 0.8em; font-weight: 700; }
+.ub-live[hidden] { display: none; }
+.ub-courier strong { display: block; font-size: 1.05em; }
+.ub-courier small { color: rgba(15, 59, 62, 0.65); }
+.ub-details { margin: 0.2em 0 0; display: grid; gap: 0.55em; }
+.ub-details:empty { display: none; }
+.ub-details div { display: grid; grid-template-columns: 7.5em 1fr; gap: 0.6em; padding-top: 0.55em; border-top: 1px solid rgba(15, 59, 62, 0.1); }
+.ub-details dt { font-size: 0.85em; font-weight: 600; color: rgba(15, 59, 62, 0.6); }
+.ub-details dd { margin: 0; font-weight: 600; }
+.ub-details dd small { display: block; font-weight: 500; color: rgba(15, 59, 62, 0.65); }
+.ub-foot { margin: 0.1em 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.82em; color: rgba(15, 59, 62, 0.65); }
+.ub-dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: #2f8f5b; animation: ubBlink 1.6s ease-in-out infinite; }
+.ub-foot.off .ub-dot { background: var(--coral-d, #e05d50); animation: none; }
+@keyframes ubBlink { 50% { opacity: 0.3; } }
+.ub-dir { margin-left: auto; font-weight: 700; color: var(--teal, #0d6a6e); }
+.ub-expand {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
   font-weight: 700;
-  font-size: 0.95em;
-  position: relative;
+  color: var(--teal, #0d6a6e);
+  text-decoration: underline;
+  cursor: pointer;
 }
-.trk-steps li.done { color: var(--teal, #0d6a6e); }
-.trk-steps li.done .trk-bullet { background: var(--teal, #0d6a6e); border-color: var(--teal, #0d6a6e); color: #fff; }
-.trk-steps li.now { color: var(--ink, #0f3b3e); }
-.trk-steps li.now .trk-bullet { background: var(--coral, #f2766a); border-color: var(--coral, #f2766a); color: #fff; box-shadow: 0 0 0 0.35em rgba(242, 118, 106, 0.22); animation: trkPulse 1.8s ease-in-out infinite; }
-@keyframes trkPulse { 50% { box-shadow: 0 0 0 0.6em rgba(242, 118, 106, 0.08); } }
-.trk.cancelled .trk-steps { opacity: 0.4; }
-.trk.cancelled .trk-msg { color: var(--coral-d, #e05d50); }
-.trk-msg { margin: 0; font-weight: 600; line-height: 1.35; color: var(--ink, #0f3b3e); text-align: center; }
-.trk-map-wrap { border-radius: 0.9em; overflow: hidden; border: 2px solid #fff; box-shadow: 0 4px 14px rgba(8, 30, 32, 0.15); }
-.trk-map { height: 14em; min-height: 180px; background: #e8efe9; }
-.trk-foot { margin: 0; display: flex; align-items: center; gap: 0.45em; font-size: 0.82em; color: rgba(15, 59, 62, 0.7); }
-.trk-dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: #2f8f5b; animation: trkBlink 1.6s ease-in-out infinite; }
-.trk-foot.off .trk-dot { background: var(--coral-d, #e05d50); animation: none; }
-@keyframes trkBlink { 50% { opacity: 0.3; } }
-.trk-dir { margin-left: auto; font-weight: 700; color: var(--teal, #0d6a6e); }
+
+/* Compacto (dentro de la confirmación del pedido) */
+.ub-compact { display: grid; gap: 0.7em; }
+.ub-compact .ub-map-wrap { height: 12.5em; min-height: 170px; border-radius: 0.9em; border: 2px solid #fff; box-shadow: 0 4px 14px rgba(8, 30, 32, 0.15); order: 2; }
+.ub-compact .ub-sheet { order: 1; }
+.ub-compact .ub-title { font-size: 1.55em; }
+
+/* Pantalla completa: el mapa llena todo y la tarjeta flota encima */
+.ub-full { position: absolute; inset: 0; font-size: 15px; }
+.ub-full .ub-map-wrap { position: absolute; inset: 0; }
+.ub-full .ub-map-wrap[hidden] { display: block !important; visibility: hidden; }
+.ub-full .ub-sheet {
+  position: absolute;
+  z-index: 600;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 62%;
+  overflow-y: auto;
+  padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+  background: #fff;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 30px rgba(8, 30, 32, 0.22);
+}
+.ub-full .ub-grip { display: block; justify-self: center; width: 42px; height: 5px; border-radius: 9px; background: rgba(15, 59, 62, 0.18); margin-bottom: 4px; }
+.ub-full .ub-recenter { bottom: auto; top: 70px; }
+@media (min-width: 761px) {
+  .ub-full .ub-sheet { left: 20px; right: auto; top: 76px; bottom: auto; width: 360px; max-height: calc(100% - 96px); border-radius: 22px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(8, 30, 32, 0.25); align-content: start; }
+  .ub-full .ub-grip { display: none; }
+  .ub-full .ub-recenter { top: auto; bottom: 20px; right: 20px; }
+}
 
 /* ------------------------------------------------------------
    Botón flotante "Mi pedido" y su ventana
@@ -142,8 +250,7 @@ body:has(#track-overlay.show) #track-pill { display: none; }
   z-index: 120;
   display: grid;
   place-items: center;
-  padding: 16px;
-  background: rgba(10, 38, 40, 0.4);
+  background: rgba(10, 38, 40, 0.45);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   opacity: 0;
@@ -153,38 +260,60 @@ body:has(#track-overlay.show) #track-pill { display: none; }
 #track-overlay.show { opacity: 1; pointer-events: auto; }
 .trk-card {
   position: relative;
-  width: min(440px, 100%);
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  background: var(--coral-l, #ffe2dc);
-  border: 4px solid #fff;
-  border-radius: 24px;
-  padding: 22px 20px 18px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e8efe9;
   font: 500 15px/1.35 'Fredoka', system-ui, sans-serif;
   color: var(--ink, #0f3b3e);
-  box-shadow: 0 24px 60px rgba(8, 30, 32, 0.4);
-  translate: 0 16px;
+  translate: 0 24px;
   transition: translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 #track-overlay.show .trk-card { translate: 0 0; }
-.trk-kicker { margin: 0; font-family: 'Caveat Brush', cursive; font-size: 19px; color: var(--coral-d, #e05d50); }
-.trk-title { margin: 0 0 14px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 28px; color: var(--teal, #0d6a6e); }
-.trk-close {
+@media (min-width: 761px) {
+  #track-overlay { padding: 24px; }
+  .trk-card { width: min(1100px, 100%); height: min(720px, 100%); border-radius: 26px; border: 4px solid #fff; box-shadow: 0 30px 80px rgba(8, 30, 32, 0.45); }
+}
+.trk-body { position: absolute; inset: 0; }
+.trk-top {
   position: absolute;
-  right: 14px;
-  top: 14px;
-  width: 34px;
-  height: 34px;
+  z-index: 700;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+  pointer-events: none;
+}
+.trk-top > * { pointer-events: auto; }
+.trk-title {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fff;
+  font-family: 'Lilita One', sans-serif;
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--teal, #0d6a6e);
+  box-shadow: 0 3px 10px rgba(8, 30, 32, 0.2);
+}
+.trk-close {
+  width: 40px;
+  height: 40px;
   border: 0;
   border-radius: 50%;
-  background: rgba(15, 59, 62, 0.1);
+  background: #fff;
   color: var(--ink, #0f3b3e);
   font-size: 20px;
   font-weight: 700;
+  box-shadow: 0 3px 10px rgba(8, 30, 32, 0.25);
   cursor: pointer;
 }
-.trk-close:hover { background: rgba(15, 59, 62, 0.2); }
+.trk-close:hover { background: #f3f3f3; }
 body:has(#track-overlay.show) #glove { display: none; }
+body:has(#track-overlay.show) { cursor: auto; }
 
 /* "Mis pedidos": pedidos en curso con botón para seguirlos */
 .acct-orders li.live { background: #fff; box-shadow: inset 0 0 0 2px rgba(242, 118, 106, 0.35); }
@@ -208,12 +337,12 @@ body:has(#track-overlay.show) #glove { display: none; }
   #track-pill { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .map-pin.pin-moto span, .trk-steps li.now .trk-bullet, .trk-dot, #track-pill { animation: none; }
+  .mm-halo, .ub-bars i.now::after, .ub-dot, #track-pill { animation: none; }
 }
 
 /* Sobre el mapa se usa el cursor normal (el guante de la tienda tapaba el pin) */
 body:has(.co-map:hover) #glove,
-body:has(.trk-map:hover) #glove { display: none; }
+body:has(.ub-map:hover) #glove { display: none; }
 body.bufe .co-map, body.bufe .co-map * { cursor: crosshair !important; }
 body.bufe .co-map .leaflet-marker-icon { cursor: grab !important; }
-body.bufe .trk-map, body.bufe .trk-map * { cursor: grab !important; }
+body.bufe .ub-map, body.bufe .ub-map * { cursor: grab !important; }

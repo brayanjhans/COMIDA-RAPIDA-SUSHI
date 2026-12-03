@@ -1,6 +1,7 @@
 // Seguimiento del pedido para el cliente: pasos en vivo y, en delivery, el mapa con su casa y el repartidor.
 // Funciona aunque el cliente no tenga cuenta: al pedir recibe un código privado que se guarda en este navegador.
-import { directionsUrl, fit, makeMap, marker } from './mapa.js';
+import { directionsUrl } from './mapa.js';
+import { createTrackMap } from './trackMap.js';
 
 const KEY = 'pp_pedidos';
 const FINAL = ['delivered', 'cancelled'];
@@ -56,83 +57,152 @@ export function statusLabel(status, mode) {
   if (status === 'cancelled') return 'Cancelado';
   return Object.fromEntries(steps(mode))[status] || status;
 }
-function message(o) {
+const hhmm = (d) => new Date(d).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+const firstName = (s) => String(s || '').trim().split(/\s+/)[0];
+
+/** Titular grande (como "Llega en 7 min") y la línea de abajo. */
+function headline(o) {
   const delivery = o.deliveryMode === 'delivery';
+  const eta = o.eta;
   switch (o.status) {
     case 'pending':
-      return 'Recibimos tu pedido. En un momento empezamos a prepararlo.';
-    case 'preparing':
-      return 'Estamos preparando tu plato en la cocina. 🍳';
+    case 'preparing': {
+      const title = eta ? (eta.kind === 'arrive' ? `Llega aprox. ${hhmm(eta.at)}` : `Listo aprox. ${hhmm(eta.at)}`) : 'Recibimos tu pedido';
+      const sub = o.status === 'pending' ? 'El local está confirmando tu pedido' : 'Estamos preparando tu pedido 🍳';
+      return { title, sub };
+    }
     case 'ready':
-      if (!delivery) return `¡Tu pedido está listo! Ya puedes recogerlo en ${esc(o.location)}.`;
-      return o.courier ? '¡Tu pedido va en camino! Mira en el mapa por dónde va. 🛵' : '¡Tu pedido salió! Verás al repartidor en el mapa cuando comparta su ubicación.';
+      if (!delivery) return { title: '¡Listo para recoger!', sub: esc(o.location) };
+      if (eta?.minutes != null) {
+        const who = o.courierName ? `${esc(firstName(o.courierName))} va en camino` : 'Tu pedido va en camino';
+        return {
+          title: eta.minutes <= 1 ? 'Llegando ahora' : `Llega en ${eta.minutes} min`,
+          sub: eta.live ? `${who} · ${eta.km < 0.1 ? 'muy cerca' : `${eta.km} km`} · llega ${hhmm(eta.at)}` : `Tu pedido salió del local · llega aprox. ${hhmm(eta.at)}`,
+        };
+      }
+      return { title: 'Tu pedido va en camino', sub: 'Verás al repartidor cuando comparta su ubicación' };
     case 'delivered':
-      return delivery ? 'Pedido entregado. ¡Buen provecho! 🎉' : 'Pedido recogido. ¡Buen provecho! 🎉';
+      return { title: delivery ? '¡Entregado!' : '¡Recogido!', sub: 'Buen provecho 🎉 Gracias por pedir en Poke Pal' };
     case 'cancelled':
-      return 'Tu pedido fue cancelado. Si tienes dudas, llámanos.';
+      return { title: 'Pedido cancelado', sub: 'Si tienes dudas, llámanos' };
     default:
-      return '';
+      return { title: '', sub: '' };
   }
 }
 
 // ------------------------------------------------------------
-// Widget de seguimiento (se monta en la confirmación y en la ventana "Mi pedido")
+// Widget de seguimiento. layout: 'full' (pantalla completa, estilo Uber) o 'compact' (en la confirmación)
 // ------------------------------------------------------------
-export function mountTracker(container, number, { onStatus } = {}) {
+export function mountTracker(container, number, { onStatus, layout = 'compact', onExpand } = {}) {
   let alive = true;
   let timer = null;
   let map = null;
-  let marks = {};
   let last = null;
   let fails = 0;
+  let userMoved = false;
+  const full = layout === 'full';
 
-  container.innerHTML = `<div class="trk" aria-live="polite">
-      <ol class="trk-steps"></ol>
-      <p class="trk-msg">Buscando tu pedido…</p>
-      <div class="trk-map-wrap" hidden><div class="trk-map" role="img" aria-label="Mapa del pedido"></div></div>
-      <p class="trk-foot"><span class="trk-dot"></span><span class="trk-when">En vivo</span><a class="trk-dir" target="_blank" rel="noopener" hidden>Cómo llegar ↗</a></p>
+  container.innerHTML = `<div class="ub ${full ? 'ub-full' : 'ub-compact'}" aria-live="polite">
+      <div class="ub-map-wrap"><div class="ub-map" role="img" aria-label="Mapa del pedido"></div>
+        <button type="button" class="ub-recenter" hidden aria-label="Centrar el mapa">◎</button></div>
+      <section class="ub-sheet">
+        <span class="ub-grip" aria-hidden="true"></span>
+        <h3 class="ub-title">Buscando tu pedido…</h3>
+        <p class="ub-sub"></p>
+        <div class="ub-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <p class="ub-stage"></p>
+        <div class="ub-courier" hidden>
+          <span class="ub-ava" aria-hidden="true"><img src="/img/mapa/moto.webp" alt="" /></span>
+          <div><strong class="ub-cname">Tu repartidor</strong><small>Moto de Poke Pal</small></div>
+          <span class="ub-live" hidden>En vivo</span>
+        </div>
+        <dl class="ub-details"></dl>
+        <p class="ub-foot"><span class="ub-dot"></span><span class="ub-when">En vivo</span>
+          <a class="ub-dir" target="_blank" rel="noopener" hidden>Cómo llegar ↗</a>
+          ${onExpand ? '<button type="button" class="ub-expand">Ver en pantalla completa ↗</button>' : ''}</p>
+      </section>
     </div>`;
   const $ = (s) => container.querySelector(s);
+  $('.ub-expand')?.addEventListener('click', () => onExpand?.());
+  $('.ub-recenter').addEventListener('click', () => {
+    userMoved = false;
+    $('.ub-recenter').hidden = true;
+    frame(last);
+  });
+
+  // Encuadre: deja libre la parte que tapa la tarjeta
+  function frame(o) {
+    if (!map || !o) return;
+    const pts = [];
+    if (o.deliveryMode === 'delivery') {
+      if (o.dest) pts.push(o.dest);
+      if (o.status === 'ready') pts.push(o.courier || o.store);
+      else if (o.store && o.status !== 'delivered') pts.push(o.store);
+    } else if (o.store) pts.push(o.store);
+    const ll = pts.filter(Boolean).map((p) => [p.lat, p.lng]);
+    // La ruta completa también entra en el encuadre
+    if (o.route?.length) ll.push(...o.route.filter((_, i) => i % 5 === 0));
+    const sheet = $('.ub-sheet');
+    const desktop = full && window.innerWidth > 760;
+    const pad = full
+      ? desktop
+        ? { top: 70, left: sheet.offsetWidth + 60, right: 60, bottom: 50 }
+        : { top: 90, left: 40, right: 40, bottom: sheet.offsetHeight + 30 }
+      : { top: 50, left: 30, right: 30, bottom: 30 };
+    map.frame(ll, pad);
+  }
 
   function paint(o) {
+    const delivery = o.deliveryMode === 'delivery';
     const list = steps(o.deliveryMode);
     const idx = list.findIndex(([s]) => s === o.status);
-    $('.trk').classList.toggle('cancelled', o.status === 'cancelled');
-    $('.trk-steps').innerHTML = list
-      .map(([s, label], i) => {
-        const done = o.status !== 'cancelled' && (i < idx || o.status === 'delivered');
-        const now = i === idx && o.status !== 'delivered';
-        return `<li class="${done ? 'done' : ''}${now ? ' now' : ''}"><span class="trk-bullet">${done ? '✓' : i + 1}</span><span>${label}</span></li>`;
-      })
-      .join('');
-    $('.trk-msg').innerHTML = message(o);
+    const ub = $('.ub');
+    ub.dataset.status = o.status;
+    const h = headline(o);
+    $('.ub-title').textContent = h.title;
+    $('.ub-sub').innerHTML = h.sub;
+    container.querySelectorAll('.ub-bars i').forEach((bar, i) => {
+      bar.className = o.status === 'cancelled' ? '' : i < idx || o.status === 'delivered' ? 'done' : i === idx ? 'now' : '';
+    });
+    $('.ub-stage').textContent = o.status === 'cancelled' ? '' : `${idx + 1} de 4 · ${list[idx]?.[1] || ''}`;
 
-    // Mapa: delivery = casa (+ repartidor); recojo = el local
-    const target = o.deliveryMode === 'delivery' ? o.dest : o.store;
-    const wrap = $('.trk-map-wrap');
-    const dir = $('.trk-dir');
-    if (o.deliveryMode === 'pickup' && o.store) {
+    const showCourier = delivery && o.status === 'ready' && (o.courierName || o.courier);
+    $('.ub-courier').hidden = !showCourier;
+    if (showCourier) $('.ub-cname').textContent = o.courierName ? firstName(o.courierName) : 'Tu repartidor';
+    $('.ub-live').hidden = !o.courier;
+
+    $('.ub-details').innerHTML = full
+      ? `<div><dt>${delivery ? 'Entregar en' : 'Recoger en'}</dt><dd>${esc(o.location)}${o.addressRef ? `<small>${esc(o.addressRef)}</small>` : ''}</dd></div>
+         <div><dt>Pedido</dt><dd>#${esc(o.number)} · S/ ${Number(o.total).toFixed(2)}</dd></div>`
+      : '';
+    const dir = $('.ub-dir');
+    if (!delivery && o.store && !FINAL.includes(o.status)) {
       dir.href = directionsUrl(o.store);
-      dir.hidden = FINAL.includes(o.status);
-    }
-    if (!target || o.status === 'cancelled') {
-      wrap.hidden = true;
-      return;
-    }
-    wrap.hidden = false;
+      dir.hidden = false;
+    } else dir.hidden = true;
+
+    // Mapa
+    const hasPlace = delivery ? o.dest : o.store;
+    $('.ub-map-wrap').hidden = !hasPlace || o.status === 'cancelled';
+    if (!hasPlace || o.status === 'cancelled') return;
     if (!map) {
-      map = makeMap($('.trk-map'), { center: target, zoom: 15 });
+      map = createTrackMap($('.ub-map'), { center: hasPlace, zoom: 15, controlsRight: full, full });
+      map.onUserMove(() => {
+        userMoved = true;
+        $('.ub-recenter').hidden = false;
+      });
     }
-    const want = o.deliveryMode === 'delivery' ? { casa: o.dest, moto: o.courier } : { local: o.store };
-    for (const [kind, p] of Object.entries(want)) {
-      if (!p) {
-        marks[kind]?.remove();
-        delete marks[kind];
-      } else if (marks[kind]) marks[kind].setLatLng([p.lat, p.lng]);
-      else marks[kind] = marker(map, p, kind);
-    }
-    if (!last || Boolean(last.courier) !== Boolean(o.courier)) fit(map, Object.values(want));
-    else if (o.courier) fit(map, [o.dest, o.courier]); // sigue al repartidor
+    const showStore = o.store && (!delivery || ['pending', 'preparing'].includes(o.status) || (o.status === 'ready' && !o.courier));
+    const label = delivery && o.eta?.kind === 'arrive' && !FINAL.includes(o.status) ? `Llega ${hhmm(o.eta.at)}` : '';
+    map.place('casa', delivery ? o.dest : null, label, 500);
+    map.place('local', showStore ? o.store : null, '', 0);
+    // Repartidor: aparece mirando hacia el siguiente tramo de la ruta y luego se desliza
+    const onTheWay = delivery && o.status === 'ready';
+    const next = o.route?.length > 1 ? { lat: o.route[1][0], lng: o.route[1][1] } : o.dest;
+    map.courier(onTheWay && o.courier ? o.courier : null, next);
+    // Ruta: punteada mientras cocinan (local → casa), llena cuando va en camino
+    map.route(delivery && !FINAL.includes(o.status) ? o.route : null, !onTheWay);
+    if (!userMoved && (!last || last.status !== o.status || Boolean(last.courier) !== Boolean(o.courier) || o.courier)) frame(o);
   }
 
   async function poll() {
@@ -144,23 +214,24 @@ export function mountTracker(container, number, { onStatus } = {}) {
         cache: 'no-store',
       });
       if (r.status === 404) {
-        $('.trk-msg').textContent = 'No encontramos este pedido en este navegador.';
+        $('.ub-title').textContent = 'No encontramos este pedido';
+        $('.ub-sub').textContent = 'Este pedido no está guardado en este navegador.';
         return;
       }
       if (!r.ok) throw new Error(String(r.status));
       const o = await r.json();
       fails = 0;
-      $('.trk-foot').classList.remove('off');
-      $('.trk-when').textContent = FINAL.includes(o.status) ? 'Seguimiento terminado' : 'En vivo · se actualiza solo';
+      $('.ub-foot').classList.remove('off');
+      $('.ub-when').textContent = FINAL.includes(o.status) ? 'Seguimiento terminado' : 'En vivo';
       if (last && last.status !== o.status) onStatus?.(o, last.status);
       patchTracked(number, { status: o.status, deliveryMode: o.deliveryMode });
       paint(o);
       last = o;
-      if (FINAL.includes(o.status)) return; // ya no hace falta seguir preguntando
+      if (FINAL.includes(o.status)) return;
     } catch {
       fails++;
-      $('.trk-foot').classList.add('off');
-      $('.trk-when').textContent = 'Sin conexión, reintentando…';
+      $('.ub-foot').classList.add('off');
+      $('.ub-when').textContent = 'Sin conexión, reintentando…';
     }
     // Más seguido cuando el repartidor está en camino
     const ms = last?.status === 'ready' && last?.deliveryMode === 'delivery' ? 4000 : 8000;
@@ -180,7 +251,7 @@ export function mountTracker(container, number, { onStatus } = {}) {
       alive = false;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
-      map?.remove();
+      map?.destroy();
       map = null;
     },
   };
@@ -204,7 +275,7 @@ export function openTracker(number) {
   if (!overlay) return;
   current?.destroy();
   overlay.querySelector('.trk-title').textContent = `Pedido #${number}`;
-  current = mountTracker(overlay.querySelector('.trk-body'), number, { onStatus: onStatusChange });
+  current = mountTracker(overlay.querySelector('.trk-body'), number, { onStatus: onStatusChange, layout: 'full' });
   overlay.classList.add('show');
   overlay.setAttribute('aria-hidden', 'false');
   overlay.querySelector('.trk-close').focus();
@@ -276,9 +347,10 @@ export function initSeguimiento({ apiBase = '/api', authHeaders = () => ({}), to
   overlay.setAttribute('aria-hidden', 'true');
   overlay.setAttribute('aria-labelledby', 'trk-title');
   overlay.innerHTML = `<div class="trk-card">
-      <button type="button" class="trk-close" aria-label="Cerrar">×</button>
-      <p class="trk-kicker">Seguimiento en vivo</p>
-      <h2 class="trk-title" id="trk-title">Mi pedido</h2>
+      <header class="trk-top">
+        <button type="button" class="trk-close" aria-label="Cerrar">←</button>
+        <h2 class="trk-title" id="trk-title">Mi pedido</h2>
+      </header>
       <div class="trk-body"></div>
     </div>`;
   overlay.querySelector('.trk-close').addEventListener('click', closeTracker);

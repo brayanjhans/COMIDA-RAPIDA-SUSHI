@@ -17,7 +17,7 @@ import {
 } from './bufeLogic.js';
 import { authHeaders, getUser, initCuenta, onUserChange, openAccount, refreshUser } from './cuenta.js';
 import { initAddressPicker } from './direccion.js';
-import { initSeguimiento, mountTracker, saveTracked, statusLabel } from './seguimiento.js';
+import { initSeguimiento, mountTracker, openTracker, saveTracked, statusLabel } from './seguimiento.js';
 
 const API = '/api';
 
@@ -1974,6 +1974,7 @@ coForm.addEventListener('submit', async (e) => {
   confirmTracker?.destroy();
   confirmTracker = mountTracker($('#co-track'), order.orderNumber, {
     onStatus: (o) => showToast(`Tu pedido #${o.number}: ${statusLabel(o.status, o.deliveryMode)}`),
+    onExpand: () => openTracker(order.orderNumber),
   });
   syncBodyState();
 });

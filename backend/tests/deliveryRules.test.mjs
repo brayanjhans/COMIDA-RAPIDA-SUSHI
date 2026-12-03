@@ -25,3 +25,13 @@ test('distancia aproximada entre dos puntos de Lima', () => {
   const km = distanceKm({ lat: -12.121948, lng: -77.029651 }, { lat: -12.097573, lng: -77.036391 });
   assert.ok(km > 2.5 && km < 3.0, km);
 });
+
+test('tiempo de cocina según el local y hora estimada de listo', async () => {
+  const { prepMinutes, readyAt } = await import('../src/deliveryRules.js');
+  assert.equal(prepMinutes('Poke Pal — San Isidro (listo en 20 min)'), 20);
+  assert.equal(prepMinutes('Av. Pardo 610'), 15);
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  assert.equal(readyAt('2026-12-03T11:50:00Z', 'x (listo en 15 min)', now).toISOString(), '2026-12-03T12:05:00.000Z');
+  // ya pasó el tiempo: siempre se promete un poco más, nunca una hora pasada
+  assert.equal(readyAt('2026-12-03T11:00:00Z', 'x', now).toISOString(), '2026-12-03T12:02:00.000Z');
+});
