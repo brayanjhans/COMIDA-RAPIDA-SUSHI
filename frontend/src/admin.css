@@ -661,3 +661,17 @@ li.out .sa-left { color: var(--coral-d); font-weight: 700; }
 .oc-sched { margin: 0 0 0.5rem; padding: 0.35rem 0.6rem; border-radius: 10px; background: var(--coral-l); color: var(--ink); font-size: 0.88rem; }
 .oc-sched.wait { background: var(--teal-l); }
 .oc.waiting { border-style: dashed; opacity: 0.88; }
+
+/* Tienda: llenar bandejas y puntos */
+.st-extra { margin-top: 1rem; }
+.st-extra h3 { margin: 0 0 0.2rem; }
+.st-extra p.muted { margin: 0 0 0.7rem; }
+.sr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.sr-row input[type='time'] { width: auto; flex: none; padding: 0.35rem 0.5rem; border: 1.5px solid var(--line); border-radius: 8px; font: inherit; }
+.sr-last { margin: 0.6rem 0 0 !important; font-size: 0.88rem; }
+
+/* Reportes: pares, notas y consejos */
+.rp-pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.rp-pairs li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.4rem 0.6rem; border-radius: 10px; background: var(--cream); }
+.rp-pairs small { color: var(--muted); white-space: nowrap; }
+.rp-tip { margin: 0.6rem 0 0; font-size: 0.86rem; color: var(--muted); }

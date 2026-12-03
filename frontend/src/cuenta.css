@@ -190,7 +190,7 @@ body:has(#acct-overlay.show) #glove { display: none; }
   font-family: 'Lilita One', 'Fredoka', sans-serif;
   font-size: 28px;
 }
-.acct-perk { margin: 18px 0 16px; padding: 10px 12px; border-radius: 12px; background: var(--teal-l); color: var(--teal-d); font-size: 13px; font-weight: 600; }
+.acct-perk { margin: 12px 0 16px; padding: 10px 12px; border-radius: 12px; background: var(--teal-l); color: var(--teal-d); font-size: 13px; font-weight: 600; }
 .acct-h3 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--coral-d); }
 .acct-orders { list-style: none; margin: 0 0 18px; padding: 0; max-height: 240px; overflow: auto; }
 .acct-orders li {
@@ -480,3 +480,14 @@ span.carta-fly { display: grid; place-items: center; font-size: 48px; }
 @media (max-width: 760px) {
   .carta-prog { position: static; margin: 10px 0 0; max-width: none; }
 }
+
+/* Puntos de cliente frecuente */
+.acct-points { display: flex; gap: 12px; align-items: flex-start; margin: 16px 0 0; padding: 12px 14px; border-radius: 14px; background: #fff6dc; border: 2px solid #f1c46b; }
+.acct-points[hidden] { display: none; }
+.acct-points > div { display: grid; gap: 3px; flex: 1; }
+.acct-points strong { font-size: 18px; color: #7a4a00; }
+.acct-points small { font-size: 12.5px; color: rgba(15, 59, 62, 0.8); }
+.acct-points .ap-how { color: rgba(15, 59, 62, 0.6); }
+.ap-star { font-size: 28px; line-height: 1; }
+.ap-bar { display: block; height: 8px; border-radius: 99px; background: rgba(241, 196, 107, 0.35); overflow: hidden; margin: 3px 0; }
+.ap-bar i { display: block; height: 100%; border-radius: 99px; background: #e5a632; }

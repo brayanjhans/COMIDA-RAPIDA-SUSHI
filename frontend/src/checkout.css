@@ -217,3 +217,13 @@ body[data-state='intro'] #store-banner { top: auto; bottom: 18px; }
 .co-closed.soft { border-color: var(--teal); }
 .co-closed.soft strong { color: var(--teal); }
 .co-lines .when dt, .co-lines .when dd { color: var(--teal); }
+
+/* Puntos de cliente frecuente */
+.co-points { display: flex; align-items: center; flex-wrap: wrap; gap: calc(0.5 * var(--u)); margin: 0 0 calc(0.9 * var(--u)); padding: calc(0.6 * var(--u)) calc(0.8 * var(--u)); border-radius: calc(0.8 * var(--u)); background: #fff6dc; border: calc(0.12 * var(--u)) solid #f1c46b; font-size: calc(0.84 * var(--u)); }
+.co-points[hidden] { display: none; }
+.co-pts-ico { font-size: calc(1.3 * var(--u)); line-height: 1; }
+.co-pts-txt { display: grid; flex: 1; min-width: 12em; }
+.co-pts-txt small { color: rgba(15, 59, 62, 0.7); font-size: calc(0.74 * var(--u)); }
+.co-pts-btn { border: calc(0.12 * var(--u)) solid var(--teal); border-radius: 999px; padding: calc(0.35 * var(--u)) calc(0.8 * var(--u)); background: #fff; color: var(--teal); font: inherit; font-weight: 700; cursor: pointer; }
+.co-pts-btn[aria-pressed='true'] { background: var(--teal); color: #fff; }
+.co-pts-btn:focus-visible { outline: calc(0.18 * var(--u)) solid var(--teal); outline-offset: calc(0.12 * var(--u)); }

@@ -12,9 +12,15 @@ import {
   normalizeCoupon,
   normalizeHours,
   PAYMENT_METHODS,
+  limaDate,
+  normalizeStockReset,
+  resetDayAfterSave,
   scheduleSlots,
+  stockResetDue,
   storeStatus,
 } from './storeRules.js';
+import { loyaltyInfo } from './loyaltyRules.js';
+import { invalidateMenu } from './catalog.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { indexMenu, loadMenu } from './catalog.js';
 import { describeCombos, normalizeCombos } from './comboRules.js';
@@ -49,6 +55,10 @@ const DEFAULTS = {
   whatsapp: '',
   combos: [], // menú del día y combos del Bufé (ver comboRules.js)
   lowStock: 5, // avisar al dueño cuando queden estas porciones o menos
+  loyalty: true, // puntos de cliente frecuente
+  stockReset: { on: false, time: '10:30' }, // llenar las bandejas cada día
+  stockResetDay: '', // último día (Lima) en que se llenaron solas
+  stockResetAt: null,
 };
 let cache = null;
 let cacheAt = 0;
@@ -85,6 +95,7 @@ export async function publicStore() {
     hours: s.hours,
     // Horas de hoy para programar el pedido (sirve también si ahora está cerrado y abre más tarde)
     slots: scheduleSlots(s),
+    loyalty: s.loyalty !== false ? loyaltyInfo() : null,
     payments: s.payments.filter((p) => PAYMENT_METHODS[p]).map((id) => ({ id, label: PAYMENT_METHODS[id] })),
     yape: s.yapeNumber ? { number: s.yapeNumber, name: s.yapeName || '' } : null,
     whatsapp: s.whatsapp || '',
@@ -180,6 +191,14 @@ storeAdminRouter.put('/settings', wrap(async (req, res) => {
     if (!Number.isInteger(n) || n < 0 || n > 99) throw bad('El aviso de stock va de 0 a 99 porciones.');
     patch.lowStock = n;
   }
+  if ('loyalty' in b) patch.loyalty = Boolean(b.loyalty);
+  if ('stockReset' in b) {
+    const r = normalizeStockReset(b.stockReset);
+    if (!r.ok) throw bad(r.error);
+    patch.stockReset = r.value;
+    const day = resetDayAfterSave(r.value);
+    if (day) patch.stockResetDay = day; // ya pasó la hora hoy: empieza mañana
+  }
   const s = await saveSettings(patch);
   res.json({ ...s, status: storeStatus(s), paymentLabels: PAYMENT_METHODS });
 }));
@@ -251,6 +270,50 @@ storeAdminRouter.delete('/coupons/:code', wrap(async (req, res) => {
 // ------------------------------------------------------------
 // Reportes: ventas entre dos fechas (sin pedidos cancelados)
 // ------------------------------------------------------------
+// Clientes con 2 o más pedidos que no piden hace este tiempo ("los extrañamos")
+const LOST_DAYS = 21;
+/** Pares de productos que más se piden en el mismo pedido. */
+function topPairs(lines) {
+  const byOrder = new Map();
+  for (const l of lines) {
+    if (!byOrder.has(l.o)) byOrder.set(l.o, new Set());
+    byOrder.get(l.o).add(l.name);
+  }
+  const count = new Map();
+  for (const names of byOrder.values()) {
+    const list = [...names].sort().slice(0, 30);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const k = `${list[i]}|${list[j]}`;
+        count.set(k, (count.get(k) || 0) + 1);
+      }
+    }
+  }
+  return [...count]
+    .filter(([, c]) => c >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([k, c]) => ({ a: k.split('|')[0], b: k.split('|')[1], orders: c }));
+}
+/** Notas para la cocina más repetidas ("sin cebolla", "arroz aparte"…), separadas por coma. */
+function topNotes(lines) {
+  const count = new Map();
+  for (const l of lines) {
+    if (!l.note) continue;
+    const seen = new Set();
+    for (const part of String(l.note).split(/[,;.]+|\s+y\s+/)) {
+      const k = part.trim().toLowerCase();
+      if (k.length < 3 || seen.has(k)) continue;
+      seen.add(k);
+      count.set(k, (count.get(k) || 0) + 1);
+    }
+  }
+  return [...count]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([k, c]) => ({ note: k.charAt(0).toUpperCase() + k.slice(1), times: c }));
+}
+
 storeAdminRouter.get('/reports', wrap(async (req, res) => {
   const from = dayRange(req.query.from);
   const to = dayRange(req.query.to || req.query.from);
@@ -283,7 +346,7 @@ storeAdminRouter.get('/reports', wrap(async (req, res) => {
   const [top] = await pool.execute(
     `SELECT i.item_name AS name, SUM(i.quantity) AS qty, SUM(i.quantity * i.unit_price) AS sales
        FROM order_items i JOIN orders o ON o.id = i.order_id
-      WHERE o.status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ? AND i.item_type NOT IN ('plate', 'base')
+      WHERE o.status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ? AND i.item_type NOT IN ('plate', 'base', 'garnish', 'combo')
       GROUP BY i.item_name ORDER BY qty DESC LIMIT 10`,
     range,
   );
@@ -292,8 +355,48 @@ storeAdminRouter.get('/reports', wrap(async (req, res) => {
        FROM orders WHERE rating IS NOT NULL AND created_at >= ? AND created_at < ? ORDER BY rated_at DESC LIMIT 20`,
     range,
   );
+  // Días de la semana (1 = domingo en MySQL)
+  const [byWeekday] = await pool.execute(
+    `SELECT DAYOFWEEK(created_at) AS wd, COUNT(*) AS orders, SUM(total) AS sales FROM orders WHERE ${OK} GROUP BY wd`,
+    range,
+  );
+  const [combos] = await pool.execute(
+    `SELECT i.item_name AS name, SUM(i.quantity) AS qty, SUM(i.quantity * i.unit_price) AS sales
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE o.status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ? AND i.item_type = 'combo'
+      GROUP BY i.item_name ORDER BY qty DESC LIMIT 8`,
+    range,
+  );
+  // Lo que se pide junto (en el mismo pedido) y las notas más repetidas
+  const [lines] = await pool.execute(
+    `SELECT i.order_id AS o, i.item_name AS name, i.note
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE o.status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ?
+        AND (i.item_type IN ('portion', 'extra', 'ingredient', 'drink', 'side') OR i.note IS NOT NULL)
+      LIMIT 50000`,
+    range,
+  );
+  const [lost] = await pool.query(
+    `SELECT c.name, c.phone, COUNT(o.id) AS orders, SUM(o.total) AS spent, MAX(o.created_at) AS last
+       FROM customers c JOIN orders o ON o.customer_id = c.id AND o.status <> 'cancelled'
+      GROUP BY c.id HAVING orders >= 2 AND last < NOW() - INTERVAL ${LOST_DAYS} DAY
+      ORDER BY orders DESC, last DESC LIMIT 10`,
+  );
+  const [[pts]] = await pool.execute(
+    `SELECT COALESCE(SUM(points_used), 0) AS used, COALESCE(SUM(points_value), 0) AS value,
+            COALESCE(SUM(points_earned * points_awarded), 0) AS earned
+       FROM orders WHERE ${OK}`,
+    range,
+  );
   const n = (v) => Number(v || 0);
   res.json({
+    byWeekday: byWeekday.map((r) => ({ day: n(r.wd), orders: n(r.orders), sales: n(r.sales) })),
+    combos: combos.map((r) => ({ name: r.name, qty: n(r.qty), sales: n(r.sales) })),
+    pairs: topPairs(lines),
+    notes: topNotes(lines),
+    lost: lost.map((r) => ({ name: r.name, phone: r.phone, orders: n(r.orders), spent: n(r.spent), last: r.last })),
+    lostDays: LOST_DAYS,
+    points: { used: n(pts.used), value: n(pts.value), earned: n(pts.earned) },
     from: req.query.from,
     to: req.query.to || req.query.from,
     totals: {
@@ -324,7 +427,7 @@ storeAdminRouter.get('/customers', wrap(async (req, res) => {
   if (q.length < 2) return res.json([]);
   const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
   const [rows] = await pool.execute(
-    `SELECT c.id, c.username, c.name, c.phone, c.created_at AS createdAt,
+    `SELECT c.id, c.username, c.name, c.phone, c.points, c.created_at AS createdAt,
             (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders
        FROM customers c WHERE c.username LIKE ? OR c.name LIKE ? OR c.phone LIKE ? ORDER BY c.name LIMIT 20`,
     [like, like, like],
@@ -351,3 +454,26 @@ export async function useResetToken(token, conn = pool) {
   if (!row) throw bad('Este enlace ya venció. Pide uno nuevo al local.');
   return row.id;
 }
+
+// ------------------------------------------------------------
+// Llenar las bandejas: cada producto con stock vuelve a su cantidad del día
+// ------------------------------------------------------------
+export async function resetStock() {
+  const [r] = await pool.execute('UPDATE menu_items SET stock_left = stock_total WHERE stock_total IS NOT NULL AND (stock_left IS NULL OR stock_left <> stock_total)');
+  invalidateMenu();
+  return r.affectedRows;
+}
+/** Lo llama el servidor cada minuto: llena una vez al día, a la hora elegida. */
+export async function maybeResetStock(now = new Date()) {
+  const s = await getSettings({ fresh: true });
+  if (!stockResetDue(s, now)) return 0;
+  const n = await resetStock();
+  await saveSettings({ stockResetDay: limaDate(now), stockResetAt: now.toISOString() });
+  console.log(`Bandejas llenas para el día (${n} productos).`);
+  return n;
+}
+storeAdminRouter.post('/stock-reset', wrap(async (req, res) => {
+  const n = await resetStock();
+  await saveSettings({ stockResetAt: new Date().toISOString() });
+  res.json({ ok: true, refilled: n });
+}));

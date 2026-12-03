@@ -1,7 +1,7 @@
 // Pedidos en el panel del dueño: lista del día, cambio de estado y cancelación (devuelve el stock).
 import express from 'express';
 import { invalidateMenu } from './catalog.js';
-import { pool } from './db.js';
+import { pool, settlePoints } from './db.js';
 import { canMove, dayRange, STATUSES, summarize } from './orderRules.js';
 import { newToken } from './tracking.js';
 
@@ -40,7 +40,7 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
             o.customer_phone AS phone, o.delivery_mode AS deliveryMode, o.location, o.address_ref AS addressRef,
             o.dest_lat AS destLat, o.dest_lng AS destLng, o.courier_at AS courierAt, o.subtotal,
             o.delivery_fee AS deliveryFee, o.tip_amount AS tip, o.payment_method AS paymentMethod, o.coupon_code AS couponCode,
-            o.discount, o.rating, o.rating_comment AS ratingComment, o.ready_dishes AS readyDishes, o.total, o.scheduled_for AS scheduledFor, o.created_at AS createdAt,
+            o.discount, o.points_used AS pointsUsed, o.points_value AS pointsValue, o.rating, o.rating_comment AS ratingComment, o.ready_dishes AS readyDishes, o.total, o.scheduled_for AS scheduledFor, o.created_at AS createdAt,
             o.updated_at AS updatedAt, c.username
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
       WHERE o.created_at >= ? AND o.created_at < ?
@@ -94,6 +94,7 @@ adminOrdersRouter.put('/:id/status', express.json({ limit: '1kb' }), wrap(async 
     }
 
     await conn.execute('UPDATE orders SET status = ? WHERE id = ?', [to, id]);
+    await settlePoints(conn, id, order.status, to); // puntos del cliente frecuente
 
     // Cancelar devuelve las porciones y extras a las bandejas (sin pasar de las del día)
     let restored = 0;

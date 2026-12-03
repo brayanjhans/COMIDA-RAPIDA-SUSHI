@@ -3,7 +3,7 @@
 import express from 'express';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { customerFromRequest } from './accounts.js';
-import { pool } from './db.js';
+import { pool, settlePoints } from './db.js';
 import { cleanPoint, nearestStore, readyAt, STORES } from './deliveryRules.js';
 import { route } from './routing.js';
 import { normalizeRating, PAYMENT_METHODS } from './storeRules.js';
@@ -229,5 +229,6 @@ courierRouter.post('/:number/delivered', wrap(async (req, res) => {
   if (!o) return;
   const [r] = await pool.execute("UPDATE orders SET status = 'delivered' WHERE id = ? AND status = 'ready'", [o.id]);
   if (!r.affectedRows) return res.status(409).json({ error: 'Este pedido no está en camino.', status: o.status });
+  await settlePoints(pool, o.id, 'ready', 'delivered'); // el cliente gana sus puntos
   res.json({ ok: true, status: 'delivered' });
 }));

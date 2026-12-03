@@ -162,7 +162,7 @@ export const SCHEDULE_STEP_MIN = 15;
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 /** Fecha de hoy en Lima (YYYY-MM-DD). */
-function limaDate(now) {
+export function limaDate(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
@@ -189,4 +189,25 @@ export function checkSchedule(settings, value, now = new Date()) {
   if (!HHMM.test(v)) return { ok: false, error: 'Elige una hora válida para tu pedido.' };
   if (!scheduleSlots(settings, now).includes(v)) return { ok: false, error: 'Esa hora ya no está disponible. Elige otra.', schedule: true };
   return { ok: true, at: new Date(`${limaDate(now)}T${v}:00-05:00`), label: v };
+}
+
+// ------------------------------------------------------------
+// Llenar las bandejas cada día (stock del día vuelve a su cantidad normal)
+// ------------------------------------------------------------
+/** Limpia { on, time } del panel. */
+export function normalizeStockReset(v) {
+  const time = String(v?.time || '');
+  if (!HHMM.test(time)) return { ok: false, error: 'Escribe la hora para llenar las bandejas (ej. 10:30).' };
+  return { ok: true, value: { on: Boolean(v.on), time } };
+}
+/** ¿Toca llenar las bandejas ahora? Una vez por día, a partir de la hora elegida (hora de Lima). */
+export function stockResetDue(settings, now = new Date()) {
+  const r = settings.stockReset;
+  if (!r?.on || !HHMM.test(r.time || '')) return false;
+  if (settings.stockResetDay === limaDate(now)) return false;
+  return limaClock(now).minutes >= toMin(r.time);
+}
+/** Al activar o cambiar la hora: si hoy ya pasó, la primera vez es mañana (no se llena en plena atención). */
+export function resetDayAfterSave(value, now = new Date()) {
+  return value.on && limaClock(now).minutes >= toMin(value.time) ? limaDate(now) : null;
 }

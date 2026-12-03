@@ -30,8 +30,8 @@ export async function saveOrder(order) {
       `INSERT INTO orders
          (order_kind, customer_id, track_hash, customer_name, customer_phone, delivery_mode, location,
           address_ref, dest_lat, dest_lng, tip_pct, subtotal, delivery_fee, tip_amount,
-          payment_method, coupon_code, discount, total, scheduled_for, cart_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          payment_method, coupon_code, discount, total, scheduled_for, cart_json, points_used, points_value, points_earned)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.kind || 'nikkei',
         order.customerId || null,
@@ -53,6 +53,9 @@ export async function saveOrder(order) {
         order.total,
         order.scheduledFor || null,
         order.cart || null,
+        order.pointsUsed || 0,
+        order.pointsValue || 0,
+        order.pointsEarned || 0,
       ],
     );
 
@@ -67,6 +70,12 @@ export async function saveOrder(order) {
         [order.couponCode],
       );
       if (!c.affectedRows) throw new StockError('Ese cupón ya no está disponible. Quítalo e intenta de nuevo.');
+    }
+
+    // Los puntos canjeados se descuentan con el pedido (si en otra pestaña ya los usó, no se aplican)
+    if (order.pointsUsed > 0) {
+      const [p] = await conn.execute('UPDATE customers SET points = points - ? WHERE id = ? AND points >= ?', [order.pointsUsed, order.customerId, order.pointsUsed]);
+      if (!p.affectedRows) throw new StockError('Tus puntos cambiaron. Revisa el descuento e intenta de nuevo.');
     }
 
     // Descuenta las porciones del día. Si otro cliente se llevó las últimas, se cancela todo.
@@ -101,4 +110,36 @@ export async function saveOrder(order) {
 
 export async function pingDb() {
   await pool.query('SELECT 1');
+}
+
+/**
+ * Puntos de cliente frecuente al cambiar el estado (dentro de la misma transacción):
+ * - entregado: suma los puntos que ganó el pedido (una sola vez)
+ * - de entregado a otro estado (se marcó por error): los quita
+ * - cancelado: devuelve los puntos que canjeó
+ */
+export async function settlePoints(conn, orderId, from, to) {
+  if (to === 'delivered') {
+    await conn.execute(
+      `UPDATE orders o JOIN customers c ON c.id = o.customer_id
+          SET c.points = c.points + o.points_earned, o.points_awarded = 1, o.updated_at = o.updated_at
+        WHERE o.id = ? AND o.points_awarded = 0 AND o.points_earned > 0`,
+      [orderId],
+    );
+  } else if (from === 'delivered') {
+    await conn.execute(
+      `UPDATE orders o JOIN customers c ON c.id = o.customer_id
+          SET c.points = GREATEST(0, c.points - o.points_earned), o.points_awarded = 0, o.updated_at = o.updated_at
+        WHERE o.id = ? AND o.points_awarded = 1`,
+      [orderId],
+    );
+  }
+  if (to === 'cancelled') {
+    await conn.execute(
+      `UPDATE orders o JOIN customers c ON c.id = o.customer_id
+          SET c.points = c.points + o.points_used, o.updated_at = o.updated_at
+        WHERE o.id = ? AND o.points_used > 0`,
+      [orderId],
+    );
+  }
 }

@@ -30,7 +30,7 @@ export function initCheckout(opts) {
   const $ = (s) => card.querySelector(s);
   const $$ = (s) => [...card.querySelectorAll(s)];
 
-  const st = { open: false, confirmed: false, step: 0, store: null, pay: 'cash', tip: 0, coupon: null, sending: false, when: 'now', slot: '' };
+  const st = { open: false, confirmed: false, step: 0, store: null, pay: 'cash', tip: 0, coupon: null, sending: false, when: 'now', slot: '', usePts: 0 };
   let tracker = null;
   const addressPicker = initAddressPicker($('#co-delivery-field'));
 
@@ -232,15 +232,54 @@ export function initCheckout(opts) {
     return couponDiscount;
   }
   let couponDiscount = 0;
+  // Puntos de cliente frecuente: de 100 en 100, sin pasar lo que cuesta la comida
+  const maxPts = (balance, food) => {
+    const L = getStore()?.loyalty;
+    return L ? Math.min(Math.floor(Math.max(0, balance) / L.step), Math.floor(Math.max(0, food) / L.value)) * L.step : 0;
+  };
+  const ptsValue = (pts) => {
+    const L = getStore()?.loyalty;
+    return L && pts ? Math.round((pts / L.step) * L.value * 100) / 100 : 0;
+  };
   function totals() {
     const sub = opts.subtotal();
     const fee = mode() === 'delivery' ? Number(getStore()?.deliveryFee ?? 6) : 0;
     const tip = Math.round(sub * st.tip) / 100;
     const disc = st.coupon ? Math.min(couponDiscount, sub) : 0;
-    return { sub, fee, tip, disc, total: sub + fee + tip - disc };
+    const u = getUser();
+    if (st.usePts > maxPts(u?.points || 0, sub - disc)) st.usePts = maxPts(u?.points || 0, sub - disc); // el pedido bajó
+    const pts = ptsValue(st.usePts);
+    return { sub, fee, tip, disc, pts, total: sub + fee + tip - disc - pts };
+  }
+  function paintPoints() {
+    const box = $('#co-points');
+    const L = getStore()?.loyalty;
+    const u = getUser();
+    box.hidden = !L;
+    if (!L) return;
+    const t = totals();
+    const earn = Math.max(0, Math.floor((t.sub - t.disc - t.pts) * L.perSol));
+    if (!u) {
+      box.innerHTML = `<span class="co-pts-ico" aria-hidden="true">⭐</span><span>Con cuenta ganarías <b>${earn} puntos</b> con este pedido (cada ${L.step} puntos = ${soles(L.value)} de descuento). <button type="button" class="co-acct-link" data-acct="register">Crear mi cuenta</button></span>`;
+      box.querySelector('[data-acct]').addEventListener('click', () => openAccount('register'));
+      return;
+    }
+    const max = maxPts(u.points, t.sub - t.disc);
+    const on = st.usePts > 0;
+    box.innerHTML = `<span class="co-pts-ico" aria-hidden="true">⭐</span>
+      <span class="co-pts-txt"><span>Tienes <b>${u.points} punto${u.points === 1 ? '' : 's'}</b>${
+        max ? '' : u.points < L.step ? ` · te faltan ${L.step - u.points} para tu primer descuento` : ''
+      }</span><small>Con este pedido ganas ${earn} punto${earn === 1 ? '' : 's'} al recibirlo</small></span>
+      ${max ? `<button type="button" class="co-pts-btn" aria-pressed="${on}">${on ? `✓ Usando ${st.usePts} pts (−${soles(ptsValue(st.usePts))})` : `Usar ${max} pts (−${soles(ptsValue(max))})`}</button>` : ''}`;
+    box.querySelector('.co-pts-btn')?.addEventListener('click', () => {
+      st.usePts = st.usePts ? 0 : max;
+      paintTotals();
+      $('#co-points .co-pts-btn')?.focus();
+    });
   }
   function paintTotals() {
     const t = totals();
+    paintPoints();
     $('#co-total').textContent = soles(t.total);
     const lines = [
       scheduled() ? ['⏰ Programado', `${mode() === 'delivery' ? 'llega' : 'listo'} a las ${slotLabel(st.slot)}`, 'when'] : null,
@@ -248,6 +287,7 @@ export function initCheckout(opts) {
       t.fee ? ['Delivery', soles(t.fee)] : null,
       t.tip ? [`Propina ${st.tip}%`, soles(t.tip)] : null,
       t.disc ? [`Cupón ${esc(st.coupon.code)}`, `− ${soles(t.disc)}`, 'disc'] : null,
+      t.pts ? [`⭐ ${st.usePts} puntos`, `− ${soles(t.pts)}`, 'disc'] : null,
     ]
       .filter(Boolean)
       .map(([a, b, c]) => `<div class="${c || ''}"><dt>${a}</dt><dd>${b}</dd></div>`);
@@ -351,7 +391,11 @@ export function initCheckout(opts) {
       box.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => openAccount(b.dataset.acct)));
     }
   }
-  onUserChange(() => st.open && !st.confirmed && fillFromAccount());
+  onUserChange(() => {
+    if (!st.open || st.confirmed) return;
+    fillFromAccount();
+    paintTotals(); // los puntos dependen de la cuenta
+  });
 
   // ------------------------------------------------------------
   // Enviar
@@ -388,6 +432,7 @@ export function initCheckout(opts) {
           paymentMethod: st.pay,
           couponCode: st.coupon?.code || undefined,
           scheduledFor: scheduled() ? st.slot : undefined,
+          usePoints: st.usePts || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -395,6 +440,11 @@ export function initCheckout(opts) {
         opts.onError?.(data);
         if (data.closed || data.schedule) refreshStoreSoon();
         if (data.schedule) goStep(0);
+        if (data.points) {
+          st.usePts = 0;
+          refreshUser();
+          paintTotals();
+        }
         if (data.coupon) {
           st.coupon = null;
           paintCoupon();
@@ -420,7 +470,12 @@ export function initCheckout(opts) {
     const at = order.scheduledFor ? new Date(order.scheduledFor).toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' }) : '';
     const modeText = order.deliveryMode === 'delivery' ? (at ? `⏰ Programado: llega a las ${at} a` : 'Lo enviamos a') : at ? `⏰ Programado: listo a las ${at} en` : 'Listo para recoger en';
     const where = order.deliveryMode === 'delivery' ? order.location : (s?.stores || []).find((x) => x.id === order.location)?.name || order.location;
-    const notes = [order.tipPct > 0 ? `incluye ${order.tipPct}% de propina` : '', order.discount > 0 ? `ahorraste ${soles(order.discount)}` : '']
+    const notes = [
+      order.tipPct > 0 ? `incluye ${order.tipPct}% de propina` : '',
+      order.discount > 0 ? `ahorraste ${soles(order.discount)}` : '',
+      order.pointsValue > 0 ? `usaste ${order.pointsUsed} puntos` : '',
+      order.pointsEarned > 0 ? `⭐ ganas ${order.pointsEarned} puntos al recibirlo` : '',
+    ]
       .filter(Boolean)
       .join(' · ');
     const yape = order.paymentMethod === 'yape' && s?.yape ? `<p class="co-yape-done">📱 Yapea <strong>${soles(order.total)}</strong> al <strong>${esc(s.yape.number)}</strong>${s.yape.name ? ` (${esc(s.yape.name)})` : ''}.</p>` : '';
@@ -450,6 +505,7 @@ export function initCheckout(opts) {
     st.confirmed = false;
     st.tip = 0;
     st.when = 'now';
+    st.usePts = 0;
     refreshStoreSoon(); // horas para programar al día
     $$('.tip-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.tip) === 0));
     card.classList.remove('confirmed');
@@ -568,6 +624,7 @@ function template({ heading = 'Comida rica,<br />en camino.', anotherLabel = 'Pe
           </div>
           <p class="co-coupon-msg" id="co-coupon-msg" aria-live="polite"></p>
         </div>
+        <div class="co-points" id="co-points" hidden></div>
         <div class="co-field">
           <span class="co-label">Propina para el equipo</span>
           <div class="co-tips" role="group" aria-label="Porcentaje de propina">

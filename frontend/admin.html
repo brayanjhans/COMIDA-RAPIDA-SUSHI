@@ -118,6 +118,24 @@
         <button type="submit" class="btn primary">Guardar cambios</button>
       </form>
 
+      <section class="card st-extra" aria-labelledby="sr-title">
+        <h3 id="sr-title">Llenar las bandejas cada día</h3>
+        <p class="muted">A la hora que elijas, cada producto con stock vuelve a su cantidad normal del día (la que pusiste en Carta). Así no tienes que hacerlo a mano al abrir.</p>
+        <div class="sr-row">
+          <label class="chk"><input id="sr-on" type="checkbox" /> Llenar solas todos los días a las</label>
+          <input id="sr-time" type="time" value="10:30" aria-label="Hora para llenar las bandejas" />
+          <button id="sr-save" type="button" class="btn primary small">Guardar</button>
+          <button id="sr-now" type="button" class="btn ghost small">Llenar ahora</button>
+        </div>
+        <p id="sr-last" class="muted sr-last"></p>
+      </section>
+
+      <section class="card st-extra" aria-labelledby="lo-title">
+        <h3 id="lo-title">Puntos de cliente frecuente</h3>
+        <p class="muted">Los clientes con cuenta ganan 1 punto por cada S/ 1 cuando reciben su pedido. Cada 100 puntos son S/ 10 de descuento al pagar.</p>
+        <label class="chk"><input id="lo-on" type="checkbox" /> Puntos activos en la tienda</label>
+      </section>
+
       <section class="card cb-card" aria-labelledby="cb-title">
         <div class="cb-head">
           <div>

@@ -80,6 +80,22 @@ export function closeAccount() {
 }
 export const accountOpen = () => !el.overlay.hidden;
 
+/** Tarjeta de puntos: saldo, cuánto vale y cuánto falta para el siguiente descuento. */
+function paintPoints() {
+  const box = document.getElementById('acct-points');
+  const L = getStore()?.loyalty;
+  box.hidden = !L || !user;
+  if (box.hidden) return;
+  const p = Number(user.points || 0);
+  const ready = Math.floor(p / L.step);
+  const left = L.step - (p % L.step);
+  box.innerHTML = `<span class="ap-star" aria-hidden="true">⭐</span>
+    <div><strong>${p} punto${p === 1 ? '' : 's'}</strong>
+    <small>${ready ? `¡Ya tienes ${soles(ready * L.value)} de descuento para usar al pagar!` : `Te faltan ${left} para tu primer descuento de ${soles(L.value)}`}</small>
+    <span class="ap-bar" aria-hidden="true"><i style="width:${Math.round(((p % L.step) / L.step) * 100)}%"></i></span>
+    <small class="ap-how">Ganas ${L.perSol} punto por cada S/ 1 cuando recibes tu pedido.</small></div>`;
+}
+
 async function showProfile() {
   el.auth.hidden = true;
   el.profile.hidden = false;
@@ -87,6 +103,7 @@ async function showProfile() {
   el.helloName.textContent = `¡Hola, ${user.name.split(/\s+/)[0]}!`;
   el.helloSub.textContent = `@${user.username} · ${user.phone}`;
   el.orders.innerHTML = '<li class="acct-empty">Cargando tus pedidos…</li>';
+  paintPoints();
   setTimeout(() => el.cont.focus(), 120);
   try {
     const res = await fetch(`${api}/account/me`, { headers: authHeaders() });
@@ -94,6 +111,7 @@ async function showProfile() {
     const data = await res.json();
     user = data.user;
     emit();
+    paintPoints();
     renderOrders(data.orders);
   } catch {
     el.orders.innerHTML = '<li class="acct-empty">No pudimos cargar tus pedidos.</li>';
@@ -309,6 +327,7 @@ const ACCOUNT_HTML = `
             <p class="acct-sub" id="acct-hello-sub"></p>
           </div>
         </div>
+        <div class="acct-points" id="acct-points" hidden></div>
         <div class="acct-perk">⚡ Al pagar, tu nombre, celular y local ya aparecen llenos.</div>
         <h3 class="acct-h3">Mis pedidos</h3>
         <ul class="acct-orders" id="acct-orders"></ul>

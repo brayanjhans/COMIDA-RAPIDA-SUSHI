@@ -194,7 +194,12 @@ function dishesOf(o) {
 }
 const itemLine = (it) => `${it.type === 'garnish' ? '✨ ' : ''}${it.quantity > 1 ? `<b>${it.quantity}×</b> ` : ''}${esc(it.name)}`;
 const isMulti = (o) => o.items.some((i) => i.dish != null);
-const pendingDishes = (o) => (isMulti(o) ? dishesOf(o).dishes.filter((d) => !(o.readyDishes || []).includes(d.num)).length : 0);
+// Con un solo plato no hay que marcarlo aparte (igual que el servidor: solo con 2 o más)
+const pendingDishes = (o) => {
+  if (!isMulti(o)) return 0;
+  const list = dishesOf(o).dishes;
+  return list.length > 1 ? list.filter((d) => !(o.readyDishes || []).includes(d.num)).length : 0;
+};
 
 function multiItemsHtml(o) {
   const { dishes, loose } = dishesOf(o);
@@ -300,7 +305,8 @@ function cardHtml(o) {
       <footer class="oc-foot">
         <div class="oc-total"><span>Total</span><strong>${soles(o.total)}</strong>
           ${o.deliveryFee ? `<small>incl. delivery ${soles(o.deliveryFee)}</small>` : ''}${o.tip ? `<small>propina ${soles(o.tip)}</small>` : ''}
-          ${Number(o.discount) ? `<small>cupón ${esc(o.couponCode || '')} −${soles(o.discount)}</small>` : ''}</div>
+          ${Number(o.discount) ? `<small>cupón ${esc(o.couponCode || '')} −${soles(o.discount)}</small>` : ''}
+          ${Number(o.pointsValue) ? `<small>⭐ ${o.pointsUsed} puntos −${soles(o.pointsValue)}</small>` : ''}</div>
         <div class="oc-pay">${PAY[o.paymentMethod] || PAY.cash}${o.rating ? ` <span class="oc-rate" title="${esc(o.ratingComment || 'Sin comentario')}">${'★'.repeat(o.rating)}</span>` : ''}</div>
         ${closed ? `<span class="oc-state s-${o.status}">${STATUS_LABEL[o.status]}</span>` : ''}
         <div class="oc-actions">

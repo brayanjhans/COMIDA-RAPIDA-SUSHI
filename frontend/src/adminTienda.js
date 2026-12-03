@@ -2,6 +2,11 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
+/** Celular peruano de 9 dígitos → 51 + número (para wa.me). */
+const waNumber = (phone) => {
+  const d = String(phone || '').replace(/\D/g, '');
+  return d.length === 9 ? `51${d}` : d;
+};
 const DAYS = [
   ['lun', 'Lunes'],
   ['mar', 'Martes'],
@@ -114,6 +119,14 @@ function paintReports() {
   const hours = r.byHour.map((x) => x.hour);
   if (hours.length) for (let h = Math.min(...hours); h <= Math.max(...hours); h++) hourRows.push({ hour: h, orders: byHour.get(h) || 0 });
   const peak = r.byHour.reduce((a, b) => (b.orders > (a?.orders || 0) ? b : a), null);
+  // Lunes a domingo (MySQL: 1 = domingo)
+  const WD = ['', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const byWd = new Map((r.byWeekday || []).map((x) => [x.day, x]));
+  const wdRows = [2, 3, 4, 5, 6, 7, 1].map((d) => byWd.get(d) || { day: d, orders: 0, sales: 0 });
+  const bestWd = wdRows.reduce((a, b) => (b.sales > (a?.sales || 0) ? b : a), null);
+  const list = (rows, html, empty) => (rows?.length ? html : `<p class="rp-none">${empty}</p>`);
+  const waMsg = (name) =>
+    encodeURIComponent(`¡Hola ${String(name).split(/\s+/)[0]}! Te extrañamos en Poke Pal 🍛. Te regalamos un descuento para tu próximo pedido. ¡Te esperamos!`);
 
   $('#rp-body').innerHTML = `
     <div class="kpis">
@@ -121,6 +134,7 @@ function paintReports() {
       <div class="kpi"><span>Ticket promedio</span><strong>${soles(t.avgTicket)}</strong><small>por pedido</small></div>
       <div class="kpi"><span>Delivery</span><strong>${t.deliveries}</strong><small>${t.orders ? Math.round((t.deliveries / t.orders) * 100) : 0}% de los pedidos</small></div>
       <div class="kpi"><span>Calificación</span><strong>${t.rating == null ? '—' : `★ ${t.rating.toFixed(1)}`}</strong><small>${t.ratings} opinión${t.ratings === 1 ? '' : 'es'}</small></div>
+      ${r.points ? `<div class="kpi muted-kpi"><span>⭐ Puntos</span><strong>${r.points.earned} ganados</strong><small>${r.points.used} canjeados · −${soles(r.points.value)}</small></div>` : ''}
       <div class="kpi muted-kpi"><span>Descuentos · Propinas</span><strong>${soles(t.discounts)} · ${soles(t.tips)}</strong><small>${t.cancelled} cancelado${t.cancelled === 1 ? '' : 's'}</small></div>
     </div>
     <div class="rp-grid">
@@ -152,6 +166,52 @@ function paintReports() {
                 .join('')}</ol>`
             : '<p class="rp-none">Sin datos.</p>'
         }
+      </section>
+      <section class="card rp-card">
+        <h3>Días con más ventas ${bestWd?.sales ? `<small>· el mejor: ${WD[bestWd.day]}</small>` : ''}</h3>
+        ${barChart(wdRows, { label: (x) => WD[x.day], value: (x) => x.sales, fmt: soles, empty: 'Aún no hay ventas.' })}
+      </section>
+      <section class="card rp-card">
+        <h3>Menús y combos vendidos</h3>
+        ${list(
+          r.combos,
+          `<table class="rp-table"><thead><tr><th>Combo</th><th>Vendidos</th><th>Ventas</th></tr></thead><tbody>${(r.combos || [])
+            .map((c) => `<tr><td>${esc(c.name)}</td><td>${c.qty}</td><td>${soles(c.sales)}</td></tr>`)
+            .join('')}</tbody></table>`,
+          'Todavía no se vendieron combos en estas fechas. Crea uno en Tienda → Menú del día.',
+        )}
+      </section>
+      <section class="card rp-card">
+        <h3>Lo que se pide junto <small>· ideas para combos</small></h3>
+        ${list(
+          r.pairs,
+          `<ul class="rp-pairs">${(r.pairs || [])
+            .map((p) => `<li><span>${esc(p.a)} <b>+</b> ${esc(p.b)}</span><small>${p.orders} pedidos</small></li>`)
+            .join('')}</ul>`,
+          'Aún no hay suficientes pedidos para ver qué se pide junto.',
+        )}
+      </section>
+      <section class="card rp-card">
+        <h3>Lo que más piden en las notas</h3>
+        ${list(
+          r.notes,
+          `<ul class="rp-pairs">${(r.notes || []).map((x) => `<li><span>📝 ${esc(x.note)}</span><small>${x.times} vez${x.times === 1 ? '' : 'es'}</small></li>`).join('')}</ul>
+          <p class="rp-tip">Si una nota se repite mucho (ej. "sin cebolla"), quizá conviene cambiar la receta o ofrecerlo como opción.</p>`,
+          'Sin notas en estas fechas.',
+        )}
+      </section>
+      <section class="card rp-card wide">
+        <h3>Clientes que dejaron de pedir <small>· 2 pedidos o más, nada en ${r.lostDays || 21} días</small></h3>
+        ${list(
+          r.lost,
+          `<table class="rp-table"><thead><tr><th>Cliente</th><th>Pedidos</th><th>Gastó</th><th>Último</th><th></th></tr></thead><tbody>${(r.lost || [])
+            .map(
+              (c) => `<tr><td>${esc(c.name)}</td><td>${c.orders}</td><td>${soles(c.spent)}</td><td>${esc(new Date(c.last).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }))}</td>
+              <td><a class="btn ghost small" href="https://wa.me/${esc(waNumber(c.phone))}?text=${waMsg(c.name)}" target="_blank" rel="noopener">WhatsApp ↗</a></td></tr>`,
+            )
+            .join('')}</tbody></table><p class="rp-tip">Crea un cupón en <b>Cupones</b> y mándaselo para que vuelvan.</p>`,
+          '¡Bien! Ningún cliente frecuente ha dejado de pedir.',
+        )}
       </section>
       <section class="card rp-card">
         <h3>Opiniones de clientes</h3>
@@ -191,6 +251,15 @@ function downloadCsv() {
     [],
     ['Forma de pago', 'Pedidos', 'Ventas'],
     ...r.byPayment.map((p) => [p.label, p.orders, p.sales.toFixed(2)]),
+    [],
+    ['Combo', 'Vendidos', 'Ventas'],
+    ...(r.combos || []).map((c) => [c.name, c.qty, c.sales.toFixed(2)]),
+    [],
+    ['Se piden juntos', '', 'Pedidos'],
+    ...(r.pairs || []).map((p) => [p.a, p.b, p.orders]),
+    [],
+    ['Nota', 'Veces'],
+    ...(r.notes || []).map((x) => [x.note, x.times]),
   ];
   const csv = '﻿' + rows.map((row) => row.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
   const a = document.createElement('a');
@@ -221,6 +290,28 @@ function initSettings() {
   $('#st-pause').addEventListener('click', async () => {
     const paused = !settings?.paused;
     const r = await save({ paused, pauseMessage: $('#st-pause-msg').value }, paused ? 'Pedidos en pausa: la tienda avisa a los clientes.' : '¡Volviste a recibir pedidos!');
+    if (r) paintSettings();
+  });
+  $('#sr-save').addEventListener('click', async () => {
+    const on = $('#sr-on').checked;
+    const time = $('#sr-time').value;
+    const r = await save({ stockReset: { on, time } }, on ? `Listo: las bandejas se llenarán solas cada día a las ${time}.` : 'Ya no se llenan solas.');
+    if (r) paintSettings();
+  });
+  $('#sr-now').addEventListener('click', async () => {
+    const ok = await ctx.confirmBox('Llenar las bandejas ahora', 'Cada producto con stock vuelve a su cantidad normal del día. Lo que ya se vendió hoy no cambia.', 'Sí, llenar');
+    if (!ok) return;
+    try {
+      const r = await ctx.api('/store/stock-reset', { method: 'POST' });
+      ctx.toast(r.refilled ? `Bandejas llenas: ${r.refilled} producto${r.refilled === 1 ? '' : 's'}.` : 'Las bandejas ya estaban llenas.');
+      loadSettings();
+      refreshStockAlerts();
+    } catch (err) {
+      if (err.message !== 'sesión') ctx.toast(err.message, true);
+    }
+  });
+  $('#lo-on').addEventListener('change', async (e) => {
+    const r = await save({ loyalty: e.target.checked }, e.target.checked ? 'Puntos activos: tus clientes ya los ven.' : 'Puntos desactivados (los clientes conservan los que tienen).');
     if (r) paintSettings();
   });
   $('#st-form').addEventListener('submit', async (e) => {
@@ -280,6 +371,14 @@ function paintSettings() {
   $('#st-yape').value = s.yapeNumber || '';
   $('#st-yape-name').value = s.yapeName || '';
   $('#st-wa').value = s.whatsapp || '';
+  // Llenar bandejas y puntos
+  $('#sr-on').checked = Boolean(s.stockReset?.on);
+  $('#sr-time').value = s.stockReset?.time || '10:30';
+  $('#lo-on').checked = s.loyalty !== false;
+  const last = s.stockResetAt ? new Date(s.stockResetAt) : null;
+  $('#sr-last').textContent = last
+    ? `Última vez: ${last.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' })} a las ${last.toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' })}.`
+    : 'Todavía no se han llenado desde aquí.';
 }
 
 // ============================================================
@@ -401,7 +500,7 @@ async function searchCustomers() {
           .map(
             (c) => `<li class="cl-item">
               <span class="cl-ava" aria-hidden="true">${esc(c.name.charAt(0).toUpperCase())}</span>
-              <div class="cl-txt"><strong>${esc(c.name)}</strong><small>@${esc(c.username)} · ${esc(c.phone)} · ${c.orders} pedido${c.orders === 1 ? '' : 's'}</small></div>
+              <div class="cl-txt"><strong>${esc(c.name)}</strong><small>@${esc(c.username)} · ${esc(c.phone)} · ${c.orders} pedido${c.orders === 1 ? '' : 's'} · ⭐ ${Number(c.points || 0)} pts</small></div>
               <button type="button" class="btn ghost small" data-reset="${c.id}">🔑 Enlace para nueva contraseña</button>
               <div class="cl-link" hidden></div>
             </li>`,

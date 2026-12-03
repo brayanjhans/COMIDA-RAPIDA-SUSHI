@@ -13,6 +13,8 @@ import { accountsRouter, customerFromRequest, rememberCheckout } from './account
 import { applyCoupon, getSettings, storeRouter } from './store.js';
 import { checkSchedule, storeStatus } from './storeRules.js';
 import { cleanCart } from './repeatRules.js';
+import { pointsFor, redeem } from './loyaltyRules.js';
+import { maybeResetStock } from './store.js';
 import { publicCombos } from './comboRules.js';
 
 const app = express();
@@ -32,6 +34,8 @@ app.use((req, res, next) => {
 });
 
 app.get('/api/health', async (req, res) => {
+  // Llenar las bandejas cada día a la hora que eligió el dueño
+  setInterval(() => maybeResetStock().catch((e) => console.error('Stock del día:', e.message)), 60_000);
   try {
     await pingDb();
     res.json({ ok: true, db: 'up' });
@@ -161,6 +165,19 @@ app.post('/api/orders', async (req, res) => {
   }
   result.order.customerId = customer?.id || null;
   result.order.scheduledFor = scheduledFor;
+  // Puntos de cliente frecuente: canje al pagar y lo que gana al recibirlo
+  const loyaltyOn = (await getSettings().catch(() => ({}))).loyalty !== false;
+  if (Number(req.body.usePoints) > 0) {
+    if (!customer) return res.status(400).json({ error: 'Inicia sesión para usar tus puntos.', points: true });
+    if (!loyaltyOn) return res.status(400).json({ error: 'Los puntos no están activos ahora.', points: true });
+    const o = result.order;
+    const r = redeem(Number(req.body.usePoints), Number(customer.points || 0), o.subtotal - (o.discount || 0));
+    if (!r.ok) return res.status(400).json({ error: r.error, points: true });
+    o.pointsUsed = r.points;
+    o.pointsValue = r.value;
+    o.total = Math.round((o.total - r.value) * 100) / 100;
+  }
+  if (customer && loyaltyOn) result.order.pointsEarned = pointsFor(result.order);
   // Copia de cómo lo armó, para el botón "Pedir de nuevo"
   if (req.body.kind === 'pedido') result.order.cart = cleanCart(req.body.cart);
   // Código privado para seguir el pedido (sirve aunque el cliente no tenga cuenta); se guarda solo su hash
@@ -193,6 +210,9 @@ app.post('/api/orders', async (req, res) => {
     discount: result.order.discount,
     paymentMethod: result.order.paymentMethod,
     scheduledFor,
+    pointsUsed: result.order.pointsUsed || 0,
+    pointsValue: result.order.pointsValue || 0,
+    pointsEarned: result.order.pointsEarned || 0,
   });
 });
 

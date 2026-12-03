@@ -36,7 +36,7 @@ export async function customerFromRequest(req) {
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
   const [[row]] = await pool.execute(
     `SELECT c.id, c.username, c.name, c.phone, c.delivery_mode AS deliveryMode, c.location,
-            c.address_ref AS addressRef, c.lat, c.lng
+            c.address_ref AS addressRef, c.lat, c.lng, c.points
        FROM customer_sessions s JOIN customers c ON c.id = s.customer_id
       WHERE s.token_hash = ? AND s.expires_at > NOW()`,
     [tokenHash(token)],
@@ -86,6 +86,7 @@ const publicUser = (c) => ({
   addressRef: c.addressRef ?? c.address_ref ?? null,
   lat: c.lat == null ? null : Number(c.lat),
   lng: c.lng == null ? null : Number(c.lng),
+  points: Number(c.points || 0), // puntos de cliente frecuente
 });
 
 // ------------------------------------------------------------

@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS orders (
   discount       DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total          DECIMAL(10, 2) NOT NULL,
   cart_json      MEDIUMTEXT NULL,
+  points_used    INT NOT NULL DEFAULT 0,
+  points_value   DECIMAL(10, 2) NOT NULL DEFAULT 0,
+  points_earned  INT NOT NULL DEFAULT 0,
+  points_awarded TINYINT(1) NOT NULL DEFAULT 0,
   status         ENUM('pending', 'preparing', 'ready', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
   -- hash del código con el que el cliente (aunque no tenga cuenta) sigue su pedido
   track_hash     CHAR(64)     NULL,
@@ -142,6 +146,7 @@ CREATE TABLE IF NOT EXISTS customers (
   address_ref    VARCHAR(150) NULL,
   lat            DECIMAL(9, 6) NULL,
   lng            DECIMAL(9, 6) NULL,
+  points         INT NOT NULL DEFAULT 0,
   created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_customers_username (username)
