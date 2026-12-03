@@ -1,5 +1,7 @@
 // Cuenta del cliente: ícono de usuario, iniciar sesión / crear cuenta y "Mis pedidos".
 // Si entra el usuario del dueño, se guarda el token del panel y se va a /admin.html.
+import { openTracker, statusLabel } from './seguimiento.js';
+
 const TOKEN_KEY = 'pp_cliente';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -60,6 +62,7 @@ export function openAccount(startMode) {
 }
 
 export function closeAccount() {
+  clearTimeout(ordersTimer);
   el.overlay.classList.remove('show');
   setTimeout(() => (el.overlay.hidden = true), 220);
   lastFocus?.focus?.();
@@ -80,18 +83,42 @@ async function showProfile() {
     const data = await res.json();
     user = data.user;
     emit();
-    el.orders.innerHTML = data.orders.length
-      ? data.orders
-          .map((o) => {
-            const d = new Date(o.createdAt);
-            const when = d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-            return `<li><span class="ao-num">#${esc(o.number)}</span><strong class="ao-total">${soles(o.total)}</strong><span class="ao-when">${esc(when)} · ${o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span><span class="ao-status s-${esc(o.status)}">${STATUS[o.status] || esc(o.status)}</span></li>`;
-          })
-          .join('')
-      : '<li class="acct-empty">Aún no tienes pedidos. ¡Sírvete el primero!</li>';
+    renderOrders(data.orders);
   } catch {
     el.orders.innerHTML = '<li class="acct-empty">No pudimos cargar tus pedidos.</li>';
   }
+}
+
+const ACTIVE = ['pending', 'preparing', 'ready'];
+let ordersTimer = null;
+
+function renderOrders(orders) {
+  el.orders.innerHTML = orders.length
+    ? orders
+        .map((o) => {
+          const d = new Date(o.createdAt);
+          const when = d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+          const live = ACTIVE.includes(o.status);
+          return `<li class="${live ? 'live' : ''}"><span class="ao-num">#${esc(o.number)}</span><strong class="ao-total">${soles(o.total)}</strong><span class="ao-when">${esc(when)} · ${o.kind === 'bufe' ? 'Bufé' : 'Nikkei'}</span><span class="ao-status s-${esc(o.status)}">${esc(statusLabel(o.status, o.deliveryMode) || STATUS[o.status])}</span>${
+            live ? `<button type="button" class="ao-track" data-track="${esc(o.number)}">Seguir mi pedido ↗</button>` : ''
+          }</li>`;
+        })
+        .join('')
+    : '<li class="acct-empty">Aún no tienes pedidos. ¡Sírvete el primero!</li>';
+  // Mientras la ventana esté abierta y haya pedidos en curso, los estados se actualizan solos
+  clearTimeout(ordersTimer);
+  if (orders.some((o) => ACTIVE.includes(o.status))) ordersTimer = setTimeout(pollOrders, 10000);
+}
+
+async function pollOrders() {
+  if (!user || el.profile.hidden || el.overlay.hidden) return;
+  try {
+    const res = await fetch(`${api}/account/me`, { headers: authHeaders(), cache: 'no-store' });
+    if (res.ok) return renderOrders((await res.json()).orders);
+  } catch {
+    /* se reintenta */
+  }
+  ordersTimer = setTimeout(pollOrders, 15000);
 }
 
 async function logout(expired = false) {
@@ -216,6 +243,12 @@ export function initCuenta({ apiBase }) {
   });
   $('#acct-close').addEventListener('click', closeAccount);
   el.cont.addEventListener('click', closeAccount);
+  el.orders.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-track]');
+    if (!b) return;
+    closeAccount();
+    openTracker(b.dataset.track);
+  });
   $('#acct-logout').addEventListener('click', () => logout());
   el.overlay.addEventListener('click', (e) => {
     if (e.target === el.overlay) closeAccount();

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta name="theme-color" content="#0d6a6e" />
+  <title>Repartidor — Poke Pal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Lilita+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/seguimiento.css" />
+  <link rel="stylesheet" href="/src/repartidor.css" />
+</head>
+<body>
+  <header class="rp-top">
+    <p class="rp-brand">POKE PAL</p>
+    <p class="rp-role">Repartidor</p>
+  </header>
+
+  <main class="rp-main">
+    <p id="rp-msg" class="rp-msg">Cargando el pedido…</p>
+
+    <section id="rp-order" class="rp-card" hidden>
+      <div class="rp-head">
+        <h1 id="rp-num">Pedido</h1>
+        <span id="rp-status" class="rp-status"></span>
+      </div>
+      <p class="rp-label">Entregar a</p>
+      <p id="rp-name" class="rp-name"></p>
+      <p class="rp-contact">
+        <a id="rp-call" class="rp-btn ghost">📞 Llamar</a>
+        <a id="rp-wa" class="rp-btn ghost" target="_blank" rel="noopener">WhatsApp ↗</a>
+      </p>
+      <p class="rp-label">Dirección</p>
+      <p id="rp-address" class="rp-address"></p>
+      <p id="rp-ref" class="rp-ref" hidden></p>
+      <div class="rp-map-wrap"><div id="rp-map" class="rp-map" role="img" aria-label="Mapa de la entrega"></div></div>
+      <a id="rp-nav" class="rp-btn ghost full" target="_blank" rel="noopener" hidden>Abrir ruta en Google Maps ↗</a>
+      <div class="rp-collect">
+        <span>Cobrar</span>
+        <strong id="rp-total">S/ 0.00</strong>
+      </div>
+      <details class="rp-items">
+        <summary>Qué lleva el pedido</summary>
+        <ul id="rp-items"></ul>
+      </details>
+    </section>
+
+    <section id="rp-actions" class="rp-actions" hidden>
+      <button type="button" id="rp-share" class="rp-btn primary full">🛵 Salí: compartir mi ubicación</button>
+      <p id="rp-share-info" class="rp-info">El cliente verá en su mapa por dónde vas. Deja esta página abierta mientras manejas.</p>
+      <button type="button" id="rp-done" class="rp-btn ok full">✓ Ya lo entregué</button>
+      <div id="rp-confirm" class="rp-confirm" hidden>
+        <p>¿Confirmas que entregaste el pedido?</p>
+        <div>
+          <button type="button" id="rp-confirm-no" class="rp-btn ghost">No, volver</button>
+          <button type="button" id="rp-confirm-yes" class="rp-btn ok">Sí, entregado</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/src/repartidor.js"></script>
+</body>
+</html>

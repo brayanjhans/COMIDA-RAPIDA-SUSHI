@@ -12,12 +12,23 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_phone VARCHAR(25)  NOT NULL,
   delivery_mode  ENUM('pickup', 'delivery') NOT NULL,
   location       VARCHAR(150) NOT NULL,
+  -- delivery: referencia y ubicación que marcó el cliente en el mapa
+  address_ref    VARCHAR(150) NULL,
+  dest_lat       DECIMAL(9, 6) NULL,
+  dest_lng       DECIMAL(9, 6) NULL,
+  -- repartidor: hash del enlace que comparte su ubicación y su última posición
+  courier_hash   CHAR(64)     NULL,
+  courier_lat    DECIMAL(9, 6) NULL,
+  courier_lng    DECIMAL(9, 6) NULL,
+  courier_at     DATETIME     NULL,
   tip_pct        TINYINT UNSIGNED NOT NULL DEFAULT 0,
   subtotal       DECIMAL(10, 2) NOT NULL,
   delivery_fee   DECIMAL(10, 2) NOT NULL DEFAULT 0,
   tip_amount     DECIMAL(10, 2) NOT NULL DEFAULT 0,
   total          DECIMAL(10, 2) NOT NULL,
   status         ENUM('pending', 'preparing', 'ready', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
+  -- hash del código con el que el cliente (aunque no tenga cuenta) sigue su pedido
+  track_hash     CHAR(64)     NULL,
   created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -111,6 +122,9 @@ CREATE TABLE IF NOT EXISTS customers (
   phone          VARCHAR(25)  NOT NULL,
   delivery_mode  ENUM('pickup', 'delivery') NOT NULL DEFAULT 'pickup',
   location       VARCHAR(150) NULL,
+  address_ref    VARCHAR(150) NULL,
+  lat            DECIMAL(9, 6) NULL,
+  lng            DECIMAL(9, 6) NULL,
   created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_customers_username (username)

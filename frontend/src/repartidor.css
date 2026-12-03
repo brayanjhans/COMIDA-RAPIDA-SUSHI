@@ -1,0 +1,83 @@
+/* Página del repartidor (se usa en el celular) */
+:root {
+  --coral: #f2766a;
+  --coral-d: #e05d50;
+  --coral-l: #ffe2dc;
+  --teal: #0d6a6e;
+  --teal-d: #0a5155;
+  --teal-l: #d5efec;
+  --cream: #fff8f0;
+  --ink: #0f3b3e;
+  --muted: #5d7a7c;
+  --ok: #2f8f5b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 500 16px/1.35 'Fredoka', system-ui, sans-serif; color: var(--ink); background: var(--cream); min-height: 100dvh; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+
+.rp-top {
+  position: sticky;
+  top: 0;
+  z-index: 600;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: calc(0.7rem + env(safe-area-inset-top)) 1rem 0.7rem;
+  background: var(--teal);
+  color: var(--cream);
+}
+.rp-top p { margin: 0; }
+.rp-brand { font-family: 'Lilita One', sans-serif; font-size: 1.3rem; }
+.rp-role { font-weight: 600; opacity: 0.85; }
+
+.rp-main { max-width: 520px; margin: 0 auto; padding: 1rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); display: grid; gap: 1rem; }
+.rp-msg { margin: 2rem 0; text-align: center; font-weight: 600; color: var(--muted); }
+.rp-msg.bad { color: var(--coral-d); }
+
+.rp-card { background: #fff; border-radius: 20px; padding: 1rem; box-shadow: 0 6px 20px rgba(15, 59, 62, 0.08); display: grid; gap: 0.35rem; }
+.rp-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.3rem; }
+.rp-head h1 { margin: 0; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 1.8rem; color: var(--teal); }
+.rp-status { margin-left: auto; padding: 0.2rem 0.7rem; border-radius: 999px; font-weight: 700; font-size: 0.85rem; background: var(--teal-l); color: var(--teal); }
+.rp-status[data-status='ready'] { background: #dff3e7; color: #23774a; }
+.rp-status[data-status='delivered'] { background: #e6eeee; color: var(--muted); }
+.rp-status[data-status='cancelled'] { background: var(--coral-l); color: var(--coral-d); }
+.rp-label { margin: 0.4rem 0 0; font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.rp-name { margin: 0; font-size: 1.2rem; font-weight: 700; }
+.rp-contact { margin: 0.2rem 0 0; display: flex; gap: 0.5rem; }
+.rp-address { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.rp-ref { margin: 0; color: var(--muted); }
+.rp-map-wrap { margin-top: 0.4rem; border-radius: 14px; overflow: hidden; border: 2px solid var(--teal-l); }
+.rp-map { height: 260px; background: #e8efe9; }
+.rp-collect { margin-top: 0.5rem; display: flex; align-items: baseline; justify-content: space-between; padding: 0.7rem 0.9rem; border-radius: 14px; background: var(--coral-l); }
+.rp-collect span { font-weight: 700; color: var(--coral-d); }
+.rp-collect strong { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 1.6rem; }
+.rp-items summary { cursor: pointer; font-weight: 700; color: var(--teal); padding: 0.4rem 0; }
+.rp-items ul { margin: 0; padding-left: 1.2rem; }
+
+.rp-actions { display: grid; gap: 0.7rem; }
+.rp-info { margin: 0; text-align: center; font-size: 0.92rem; color: var(--muted); }
+.rp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 1rem;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 44px;
+}
+.rp-btn.full { width: 100%; }
+.rp-btn.primary { background: var(--coral); color: #fff; font-size: 1.1rem; min-height: 56px; box-shadow: 0 6px 16px rgba(224, 93, 80, 0.35); }
+.rp-btn.primary.on { background: var(--teal); box-shadow: 0 6px 16px rgba(13, 106, 110, 0.35); }
+.rp-btn.ok { background: var(--ok); color: #fff; font-size: 1.05rem; min-height: 52px; }
+.rp-btn.ghost { background: transparent; color: var(--teal); box-shadow: inset 0 0 0 2px currentColor; }
+.rp-btn:disabled { opacity: 0.6; }
+.rp-confirm { background: #fff; border-radius: 16px; padding: 0.9rem; text-align: center; box-shadow: 0 6px 20px rgba(15, 59, 62, 0.1); }
+.rp-confirm p { margin: 0 0 0.7rem; font-weight: 700; }
+.rp-confirm div { display: flex; gap: 0.5rem; justify-content: center; }

@@ -11,6 +11,8 @@ import {
   SIDES,
 } from './menu.js';
 
+import { validateDelivery } from './deliveryRules.js';
+
 const round2 = (n) => Math.round(n * 100) / 100;
 
 export const MAX_EXTRA_QTY = 20;
@@ -24,12 +26,20 @@ function validateCustomer(body) {
 
   const mode = body.deliveryMode === 'delivery' ? 'delivery' : body.deliveryMode === 'pickup' ? 'pickup' : null;
   if (!mode) return { ok: false, error: 'Elige recojo o delivery.' };
-  if (!LOCATIONS[mode].includes(body.location)) return { ok: false, error: 'Elige un local o dirección válida.' };
+  // Recojo: uno de los locales. Delivery: la dirección que escribe el cliente (y, si la marcó, su ubicación en el mapa).
+  let place = { location: body.location, addressRef: null, lat: null, lng: null };
+  if (mode === 'pickup') {
+    if (!LOCATIONS.pickup.includes(body.location)) return { ok: false, error: 'Elige un local válido.' };
+  } else {
+    const d = validateDelivery(body);
+    if (!d.ok) return d;
+    place = d.value;
+  }
 
   const tipPct = Number(body.tipPct) || 0;
   if (!ALLOWED_TIPS.includes(tipPct)) return { ok: false, error: 'Propina no válida.' };
 
-  return { ok: true, customer: { name, phone, deliveryMode: mode, location: body.location, tipPct } };
+  return { ok: true, customer: { name, phone, deliveryMode: mode, ...place, tipPct } };
 }
 
 /** Suma subtotal, delivery y propina, y arma el pedido final. */

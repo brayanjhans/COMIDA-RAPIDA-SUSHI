@@ -16,6 +16,8 @@ import {
   zoneAt,
 } from './bufeLogic.js';
 import { authHeaders, getUser, initCuenta, onUserChange, openAccount, refreshUser } from './cuenta.js';
+import { initAddressPicker } from './direccion.js';
+import { initSeguimiento, mountTracker, saveTracked, statusLabel } from './seguimiento.js';
 
 const API = '/api';
 
@@ -1815,11 +1817,17 @@ backBuildBtn.addEventListener('click', () => {
   showToast('¡Sigue sirviéndote!');
 });
 
+const addressPicker = initAddressPicker($('#co-delivery-field'));
+
 function populateLocationSelect() {
   const isDelivery = state.deliveryMode === 'delivery';
-  coLocLabel.textContent = isDelivery ? 'Enviar a' : 'Recoger en';
+  // Recojo: se elige el local. Delivery: el cliente escribe su dirección y la marca en el mapa.
+  $('#co-pickup-field').hidden = isDelivery;
+  $('#co-delivery-field').hidden = !isDelivery;
+  if (isDelivery) addressPicker.show();
+  coLocLabel.textContent = 'Recoger en';
   coLocSelect.innerHTML = '';
-  (menu.locations?.[state.deliveryMode] || []).forEach((loc) => {
+  (menu.locations?.pickup || []).forEach((loc) => {
     const opt = document.createElement('option');
     opt.value = loc;
     opt.textContent = loc;
@@ -1863,7 +1871,7 @@ function fillFromAccount() {
   if (u) {
     if (!coNameInput.value) coNameInput.value = u.name;
     if (!coPhoneInput.value) coPhoneInput.value = u.phone;
-    if (u.location && u.deliveryMode === state.deliveryMode && [...coLocSelect.options].some((o) => o.value === u.location)) coLocSelect.value = u.location;
+    if (u.location) addressPicker.setValue(u); // última dirección de delivery (con referencia y ubicación)
     box.innerHTML = `<span class="co-acct-ava" aria-hidden="true">${esc(u.name.charAt(0).toUpperCase())}</span><span>Pidiendo como <strong>@${esc(u.username)}</strong> · tus datos ya están listos</span>`;
     box.className = 'co-acct in';
   } else {
@@ -1880,6 +1888,7 @@ onUserChange((u, reason) => {
   else if (u && reason === 'logged') showToast(`¡Hola, ${u.name.split(/\s+/)[0]}!`);
 });
 initCuenta({ apiBase: API });
+initSeguimiento({ apiBase: API, authHeaders, toast: showToast });
 
 function closeCheckout() {
   state.checkoutOpen = false;
@@ -1907,6 +1916,15 @@ coForm.addEventListener('submit', async (e) => {
     coErr.textContent = 'Escribe tu número de celular.';
     return coPhoneInput.focus();
   }
+  let place = { location: coLocSelect.value };
+  if (state.deliveryMode === 'delivery') {
+    const a = addressPicker.read();
+    if (!a.ok) {
+      coErr.textContent = a.error;
+      return a.focus.focus();
+    }
+    place = a.value;
+  }
   coErr.textContent = '';
 
   // El backend valida el pedido y recalcula el total con los precios de MySQL.
@@ -1921,7 +1939,7 @@ coForm.addEventListener('submit', async (e) => {
         name,
         phone,
         deliveryMode: state.deliveryMode,
-        location: coLocSelect.value,
+        ...place,
         tipPct: state.tipPct,
         plateId: state.plateId,
         portions: state.portions.map((p) => ({ itemId: p.itemId, zone: p.zone })),
@@ -1951,10 +1969,20 @@ coForm.addEventListener('submit', async (e) => {
   const modeText = order.deliveryMode === 'delivery' ? 'Lo enviamos a' : 'Listo para recoger en';
   const tipNote = order.tipPct > 0 ? ` (incluye ${order.tipPct}% de propina)` : '';
   orderDetailEl.innerHTML = `¡Gracias, ${esc(name)}!<br />${modeText} ${esc(order.location)} &middot; <strong>${formatSoles(order.total)}</strong>${tipNote}`;
+  // Seguimiento en vivo (queda guardado en este navegador aunque cierre la ventana)
+  saveTracked({ number: order.orderNumber, token: order.trackToken, deliveryMode: order.deliveryMode });
+  confirmTracker?.destroy();
+  confirmTracker = mountTracker($('#co-track'), order.orderNumber, {
+    onStatus: (o) => showToast(`Tu pedido #${o.number}: ${statusLabel(o.status, o.deliveryMode)}`),
+  });
   syncBodyState();
 });
 
+let confirmTracker = null;
+
 function resetEverything() {
+  confirmTracker?.destroy();
+  confirmTracker = null;
   closeReceipt();
   closeNavPopover();
   if (held) clearHeldVisual();

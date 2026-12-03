@@ -425,3 +425,16 @@ input[type="color"] { width: 4rem; height: 2.4rem; padding: 0.15rem; border: 2px
   #ord-search { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .live::before, .oc.fresh { animation: none; } }
+
+/* Delivery: referencia, mapa y enlace del repartidor */
+.oc-ref { font-size: 0.85rem; color: var(--ink); }
+.oc-maplink { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0.3rem 0.7rem; align-items: center; }
+.oc-maplink a { color: var(--teal); font-weight: 600; text-decoration: none; }
+.oc-maplink a:hover { text-decoration: underline; }
+.oc-live { color: var(--ok); font-weight: 700; }
+.oc-courier { color: var(--teal); justify-self: start; }
+.oc-link { display: grid; gap: 0.4rem; background: var(--teal-l); border-radius: 12px; padding: 0.6rem; }
+.oc-link input { width: 100%; border: 1px solid rgba(13, 106, 110, 0.3); border-radius: 8px; padding: 0.35rem 0.5rem; font-size: 0.8rem; background: #fff; }
+.oc-link div { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.oc-link .btn.ghost { color: var(--teal); }
+.oc-link small { color: var(--muted); font-size: 0.72rem; line-height: 1.3; }

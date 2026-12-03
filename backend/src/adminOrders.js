@@ -3,6 +3,7 @@ import express from 'express';
 import { invalidateMenu } from './catalog.js';
 import { pool } from './db.js';
 import { canMove, dayRange, STATUSES, summarize } from './orderRules.js';
+import { newToken } from './tracking.js';
 
 export const adminOrdersRouter = express.Router();
 
@@ -35,7 +36,8 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
 
   const [rows] = await pool.execute(
     `SELECT o.id, o.order_number AS number, o.order_kind AS kind, o.status, o.customer_name AS name,
-            o.customer_phone AS phone, o.delivery_mode AS deliveryMode, o.location, o.subtotal,
+            o.customer_phone AS phone, o.delivery_mode AS deliveryMode, o.location, o.address_ref AS addressRef,
+            o.dest_lat AS destLat, o.dest_lng AS destLng, o.courier_at AS courierAt, o.subtotal,
             o.delivery_fee AS deliveryFee, o.tip_amount AS tip, o.total, o.created_at AS createdAt,
             o.updated_at AS updatedAt, c.username
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
@@ -57,6 +59,8 @@ adminOrdersRouter.get('/', wrap(async (req, res) => {
     deliveryFee: Number(o.deliveryFee),
     tip: Number(o.tip),
     total: Number(o.total),
+    destLat: o.destLat == null ? null : Number(o.destLat),
+    destLng: o.destLng == null ? null : Number(o.destLng),
   }));
   res.json({ version, lastId: ver.lastId || 0, orders, summary: summarize(orders) });
 }));
@@ -104,4 +108,17 @@ adminOrdersRouter.put('/:id/status', express.json({ limit: '1kb' }), wrap(async 
   } finally {
     conn.release();
   }
+}));
+
+/** POST /api/admin/orders/:id/courier — enlace nuevo para el repartidor (el anterior deja de servir). */
+adminOrdersRouter.post('/:id/courier', wrap(async (req, res) => {
+  const [[o]] = await pool.execute('SELECT id, order_number AS number, status, delivery_mode AS deliveryMode FROM orders WHERE id = ?', [
+    Number(req.params.id) || 0,
+  ]);
+  if (!o) throw fail(404, 'Pedido no encontrado.');
+  if (o.deliveryMode !== 'delivery') throw fail(400, 'Este pedido es para recoger en el local.');
+  if (o.status === 'delivered' || o.status === 'cancelled') throw fail(400, 'Este pedido ya está cerrado.');
+  const { token, hash } = newToken();
+  await pool.execute('UPDATE orders SET courier_hash = ?, updated_at = updated_at WHERE id = ?', [hash, o.id]);
+  res.json({ path: `/repartidor.html#${o.number}.${token}` });
 }));

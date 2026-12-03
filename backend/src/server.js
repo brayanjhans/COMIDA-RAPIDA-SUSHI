@@ -7,6 +7,7 @@ import { ALLOWED_TIPS, ASSETS, DELIVERY_FEE, LOCATIONS } from './menu.js';
 import { validateBufeOrder, validateOrder } from './orders.js';
 import { indexMenu, invalidateMenu, loadMenu } from './catalog.js';
 import { pingDb, saveOrder, StockError } from './db.js';
+import { courierRouter, newToken, trackRouter } from './tracking.js';
 import { adminRouter, UPLOADS_DIR } from './admin.js';
 import { accountsRouter, customerFromRequest, rememberCheckout } from './accounts.js';
 
@@ -102,6 +103,9 @@ app.use('/api/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: 
 app.use('/api/admin', adminRouter);
 // Cuentas de clientes (y entrada del dueño desde la tienda)
 app.use('/api/account', accountsRouter);
+// Seguimiento del pedido (cliente) y enlace del repartidor
+app.use('/api/orders', trackRouter);
+app.use('/api/courier', courierRouter);
 
 app.post('/api/orders', async (req, res) => {
   let result;
@@ -125,6 +129,9 @@ app.post('/api/orders', async (req, res) => {
     console.error('Error leyendo la sesión del cliente:', err.message);
   }
   result.order.customerId = customer?.id || null;
+  // Código privado para seguir el pedido (sirve aunque el cliente no tenga cuenta); se guarda solo su hash
+  const { token: trackToken, hash } = newToken();
+  result.order.trackHash = hash;
 
   let orderNumber;
   try {
@@ -143,6 +150,8 @@ app.post('/api/orders', async (req, res) => {
   console.log(`Nuevo pedido ${orderNumber} (${result.order.kind}): S/ ${result.order.total.toFixed(2)} (${result.order.deliveryMode})`);
   res.status(201).json({
     orderNumber,
+    trackToken,
+    status: 'pending',
     total: result.order.total,
     deliveryMode: result.order.deliveryMode,
     location: result.order.location,

@@ -1,0 +1,219 @@
+/* Dirección de delivery con mapa, seguimiento del pedido y botón flotante "Mi pedido". */
+
+/* Pines del mapa (emoji en una burbuja) */
+.map-pin { background: none; border: 0; }
+.map-pin span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50% 50% 50% 4px;
+  transform: rotate(-45deg);
+  background: #fff;
+  box-shadow: 0 4px 10px rgba(8, 30, 32, 0.35);
+  border: 3px solid var(--teal, #0d6a6e);
+  font-size: 18px;
+  line-height: 1;
+}
+.map-pin.pin-casa span { border-color: var(--coral, #f2766a); }
+.map-pin.pin-moto span { border-color: #2f8f5b; animation: pinBob 1.6s ease-in-out infinite; }
+.map-pin i { font-style: normal; transform: rotate(45deg); display: block; }
+@keyframes pinBob { 50% { translate: 0 -3px; } }
+.leaflet-container { font-family: 'Fredoka', system-ui, sans-serif; }
+.leaflet-control-attribution { font-size: 10px; }
+
+/* ------------------------------------------------------------
+   Checkout: dirección, referencia y mapa
+   ------------------------------------------------------------ */
+.co-field[hidden] { display: none; }
+#checkout-card { max-height: 94vh; max-height: 94dvh; overflow-y: auto; overscroll-behavior: contain; }
+.co-delivery input + input { margin-top: calc(0.1 * var(--u)); }
+.co-map-wrap {
+  position: relative;
+  margin-top: calc(0.2 * var(--u));
+  border-radius: calc(0.8 * var(--u));
+  overflow: hidden;
+  border: calc(0.13 * var(--u)) solid rgba(13, 106, 110, 0.28);
+}
+.co-map { height: calc(12 * var(--u)); min-height: 170px; background: #e8efe9; cursor: crosshair; }
+.co-locate {
+  position: absolute;
+  right: calc(0.5 * var(--u));
+  bottom: calc(1.4 * var(--u));
+  z-index: 500;
+  border: 0;
+  border-radius: 999px;
+  padding: calc(0.4 * var(--u)) calc(0.8 * var(--u));
+  background: var(--teal, #0d6a6e);
+  color: #fff;
+  font: inherit;
+  font-size: calc(0.82 * var(--u));
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(8, 30, 32, 0.3);
+  cursor: pointer;
+}
+.co-locate:hover { background: var(--teal-d, #0a5155); }
+.co-locate:disabled { opacity: 0.7; cursor: progress; }
+.co-map-hint { margin: calc(0.2 * var(--u)) 0 0; font-size: calc(0.8 * var(--u)); color: var(--teal-d, #0a5155); opacity: 0.85; }
+.co-map-hint.ok { color: #2f8f5b; opacity: 1; font-weight: 600; }
+
+/* ------------------------------------------------------------
+   Widget de seguimiento (tamaños en em: se adapta a donde se monte)
+   ------------------------------------------------------------ */
+#co-track { font-size: calc(0.9 * var(--u)); margin: 0 0 calc(1.2 * var(--u)); text-align: left; }
+#co-track:empty { display: none; }
+.trk { display: grid; gap: 0.7em; }
+.trk-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; }
+.trk-steps::before {
+  content: '';
+  position: absolute;
+  left: 12.5%;
+  right: 12.5%;
+  top: 0.95em;
+  height: 0.22em;
+  background: rgba(13, 106, 110, 0.18);
+  border-radius: 9px;
+}
+.trk-steps li { position: relative; display: grid; justify-items: center; gap: 0.3em; text-align: center; font-size: 0.86em; font-weight: 600; color: rgba(15, 59, 62, 0.55); }
+.trk-bullet {
+  width: 2.1em;
+  height: 2.1em;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 0.18em solid rgba(13, 106, 110, 0.25);
+  font-weight: 700;
+  font-size: 0.95em;
+  position: relative;
+}
+.trk-steps li.done { color: var(--teal, #0d6a6e); }
+.trk-steps li.done .trk-bullet { background: var(--teal, #0d6a6e); border-color: var(--teal, #0d6a6e); color: #fff; }
+.trk-steps li.now { color: var(--ink, #0f3b3e); }
+.trk-steps li.now .trk-bullet { background: var(--coral, #f2766a); border-color: var(--coral, #f2766a); color: #fff; box-shadow: 0 0 0 0.35em rgba(242, 118, 106, 0.22); animation: trkPulse 1.8s ease-in-out infinite; }
+@keyframes trkPulse { 50% { box-shadow: 0 0 0 0.6em rgba(242, 118, 106, 0.08); } }
+.trk.cancelled .trk-steps { opacity: 0.4; }
+.trk.cancelled .trk-msg { color: var(--coral-d, #e05d50); }
+.trk-msg { margin: 0; font-weight: 600; line-height: 1.35; color: var(--ink, #0f3b3e); text-align: center; }
+.trk-map-wrap { border-radius: 0.9em; overflow: hidden; border: 2px solid #fff; box-shadow: 0 4px 14px rgba(8, 30, 32, 0.15); }
+.trk-map { height: 14em; min-height: 180px; background: #e8efe9; }
+.trk-foot { margin: 0; display: flex; align-items: center; gap: 0.45em; font-size: 0.82em; color: rgba(15, 59, 62, 0.7); }
+.trk-dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: #2f8f5b; animation: trkBlink 1.6s ease-in-out infinite; }
+.trk-foot.off .trk-dot { background: var(--coral-d, #e05d50); animation: none; }
+@keyframes trkBlink { 50% { opacity: 0.3; } }
+.trk-dir { margin-left: auto; font-weight: 700; color: var(--teal, #0d6a6e); }
+
+/* ------------------------------------------------------------
+   Botón flotante "Mi pedido" y su ventana
+   ------------------------------------------------------------ */
+#track-pill {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 85;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.6rem 0.45rem 0.5rem;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: var(--teal, #0d6a6e);
+  color: #fff;
+  font: 600 15px/1.1 'Fredoka', system-ui, sans-serif;
+  box-shadow: 0 10px 28px rgba(8, 30, 32, 0.35);
+  cursor: pointer;
+  animation: pillIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+#track-pill[hidden] { display: none; }
+#track-pill:hover { background: var(--teal-d, #0a5155); }
+@keyframes pillIn { from { translate: 0 140%; } }
+.tp-ico { width: 1.9rem; height: 1.9rem; border-radius: 50%; background: rgba(255, 255, 255, 0.16); display: grid; place-items: center; }
+.tp-status { background: #fff; color: var(--teal, #0d6a6e); border-radius: 999px; padding: 0.25rem 0.65rem; font-weight: 700; font-size: 13px; }
+#track-pill[data-status='ready'] .tp-status { background: #dff3e7; color: #23774a; }
+#track-pill[data-status='pending'] .tp-status { background: #ffe2dc; color: var(--coral-d, #e05d50); }
+body:has(#checkout-overlay.show) #track-pill,
+body:has(#acct-overlay.show) #track-pill,
+body:has(#carta.show) #track-pill,
+body:has(#track-overlay.show) #track-pill { display: none; }
+
+#track-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 38, 40, 0.4);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+#track-overlay.show { opacity: 1; pointer-events: auto; }
+.trk-card {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: var(--coral-l, #ffe2dc);
+  border: 4px solid #fff;
+  border-radius: 24px;
+  padding: 22px 20px 18px;
+  font: 500 15px/1.35 'Fredoka', system-ui, sans-serif;
+  color: var(--ink, #0f3b3e);
+  box-shadow: 0 24px 60px rgba(8, 30, 32, 0.4);
+  translate: 0 16px;
+  transition: translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+#track-overlay.show .trk-card { translate: 0 0; }
+.trk-kicker { margin: 0; font-family: 'Caveat Brush', cursive; font-size: 19px; color: var(--coral-d, #e05d50); }
+.trk-title { margin: 0 0 14px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 28px; color: var(--teal, #0d6a6e); }
+.trk-close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 59, 62, 0.1);
+  color: var(--ink, #0f3b3e);
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.trk-close:hover { background: rgba(15, 59, 62, 0.2); }
+body:has(#track-overlay.show) #glove { display: none; }
+
+/* "Mis pedidos": pedidos en curso con botón para seguirlos */
+.acct-orders li.live { background: #fff; box-shadow: inset 0 0 0 2px rgba(242, 118, 106, 0.35); }
+.ao-track {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: var(--coral, #f2766a);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ao-track:hover { background: var(--coral-d, #e05d50); }
+
+@media (pointer: coarse) {
+  #track-pill { cursor: pointer; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-pin.pin-moto span, .trk-steps li.now .trk-bullet, .trk-dot, #track-pill { animation: none; }
+}
+
+/* Sobre el mapa se usa el cursor normal (el guante de la tienda tapaba el pin) */
+body:has(.co-map:hover) #glove,
+body:has(.trk-map:hover) #glove { display: none; }
+body.bufe .co-map, body.bufe .co-map * { cursor: crosshair !important; }
+body.bufe .co-map .leaflet-marker-icon { cursor: grab !important; }
+body.bufe .trk-map, body.bufe .trk-map * { cursor: grab !important; }

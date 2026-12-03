@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/src/escena.css" />
   <link rel="stylesheet" href="/src/bufe.css" />
   <link rel="stylesheet" href="/src/cuenta.css" />
+  <link rel="stylesheet" href="/src/seguimiento.css" />
 </head>
 <body data-state="intro" class="bufe">
   <div id="counter" aria-hidden="true"></div>
@@ -276,9 +277,19 @@
             <label for="co-phone">Celular</label>
             <input id="co-phone" name="phone" type="tel" placeholder="987 654 321" autocomplete="tel" required />
           </div>
-          <div class="co-field">
+          <div class="co-field" id="co-pickup-field">
             <label for="co-location" id="co-location-label">Recoger en</label>
             <select id="co-location" name="location"></select>
+          </div>
+          <div class="co-field co-delivery" id="co-delivery-field" hidden>
+            <label for="co-address">Dirección de entrega</label>
+            <input id="co-address" name="address" type="text" maxlength="150" placeholder="Av. Larco 412, Dpto. 3B, Miraflores" autocomplete="street-address" />
+            <input id="co-ref" name="addressRef" type="text" maxlength="150" placeholder="Referencia: puerta verde, frente al parque" aria-label="Referencia para encontrar tu casa" />
+            <div class="co-map-wrap">
+              <div id="co-map" class="co-map" aria-label="Mapa: marca dónde te entregamos"></div>
+              <button type="button" id="co-locate" class="co-locate">📍 Usar mi ubicación</button>
+            </div>
+            <p class="co-map-hint" id="co-map-hint">Toca el mapa o arrastra el pin para marcar tu puerta.</p>
           </div>
           <div class="co-field">
             <label>Propina</label>
@@ -305,6 +316,7 @@
         </div>
         <div class="order-num">Pedido #PP-0000</div>
         <div class="order-detail" id="order-detail"></div>
+        <div id="co-track"></div>
         <button type="button" id="another-btn">Servirme otro plato</button>
       </div>
     </div>

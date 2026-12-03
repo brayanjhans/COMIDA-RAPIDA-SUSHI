@@ -34,7 +34,8 @@ export async function customerFromRequest(req) {
   const token = bearer(req);
   if (!/^[a-f0-9]{64}$/.test(token)) return null;
   const [[row]] = await pool.execute(
-    `SELECT c.id, c.username, c.name, c.phone, c.delivery_mode AS deliveryMode, c.location
+    `SELECT c.id, c.username, c.name, c.phone, c.delivery_mode AS deliveryMode, c.location,
+            c.address_ref AS addressRef, c.lat, c.lng
        FROM customer_sessions s JOIN customers c ON c.id = s.customer_id
       WHERE s.token_hash = ? AND s.expires_at > NOW()`,
     [tokenHash(token)],
@@ -43,14 +44,16 @@ export async function customerFromRequest(req) {
 }
 
 /** Recuerda los datos del último pedido para que el siguiente sea más rápido. */
-export async function rememberCheckout(customerId, { name, phone, deliveryMode, location }) {
-  await pool.execute('UPDATE customers SET name = ?, phone = ?, delivery_mode = ?, location = ? WHERE id = ?', [
-    name,
-    phone,
-    deliveryMode,
-    location,
-    customerId,
-  ]);
+export async function rememberCheckout(customerId, { name, phone, deliveryMode, location, addressRef, lat, lng }) {
+  if (deliveryMode === 'delivery') {
+    // Se recuerda la dirección de entrega (con su referencia y ubicación) para el próximo pedido
+    await pool.execute(
+      'UPDATE customers SET name = ?, phone = ?, delivery_mode = ?, location = ?, address_ref = ?, lat = ?, lng = ? WHERE id = ?',
+      [name, phone, deliveryMode, location, addressRef || null, lat ?? null, lng ?? null, customerId],
+    );
+  } else {
+    await pool.execute('UPDATE customers SET name = ?, phone = ?, delivery_mode = ? WHERE id = ?', [name, phone, deliveryMode, customerId]);
+  }
 }
 
 // Intentos fallidos de clientes por IP (el dueño tiene su propio bloqueo)
@@ -73,7 +76,16 @@ const wrap = (fn) => async (req, res) => {
   }
 };
 
-const publicUser = (c) => ({ username: c.username, name: c.name, phone: c.phone, deliveryMode: c.deliveryMode || c.delivery_mode, location: c.location });
+const publicUser = (c) => ({
+  username: c.username,
+  name: c.name,
+  phone: c.phone,
+  deliveryMode: c.deliveryMode || c.delivery_mode,
+  location: c.location, // última dirección de delivery
+  addressRef: c.addressRef ?? c.address_ref ?? null,
+  lat: c.lat == null ? null : Number(c.lat),
+  lng: c.lng == null ? null : Number(c.lng),
+});
 
 // ------------------------------------------------------------
 // Rutas

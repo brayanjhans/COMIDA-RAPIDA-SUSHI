@@ -23,7 +23,7 @@ const POLL_MS = 6000;
 const LATE_MIN = 15; // un pedido recibido hace más de esto se marca en rojo
 
 let deps = null; // { api, toast, confirmBox }
-let state = { date: today(), data: null, version: '', lastId: null, kind: 'all', q: '', fresh: new Set() };
+let state = { date: today(), data: null, version: '', lastId: null, kind: 'all', q: '', fresh: new Set(), links: new Map() };
 let timer = null;
 let tick = null;
 let busy = false;
@@ -162,6 +162,25 @@ function itemsHtml(o) {
       .join('')}`;
 }
 
+const courierLive = (o) => o.status === 'ready' && o.courierAt && Date.now() - new Date(o.courierAt).getTime() < 15 * 60000;
+
+/** Enlace para el repartidor: lo abre en su celular y comparte su ubicación con el cliente. */
+function courierHtml(o) {
+  const url = state.links.get(o.id);
+  if (!url) {
+    return `<button type="button" class="btn ghost small oc-courier" data-courier>🛵 Enlace para el repartidor</button>`;
+  }
+  const text = `Pedido ${o.number} para ${o.name}: ${o.location}. Abre este enlace y toca "Salí" para compartir tu ubicación: ${url}`;
+  return `<div class="oc-link">
+      <input type="text" readonly value="${esc(url)}" aria-label="Enlace del repartidor" />
+      <div>
+        <button type="button" class="btn ghost small" data-copy>Copiar</button>
+        <a class="btn primary small" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Enviar por WhatsApp ↗</a>
+      </div>
+      <small>Cualquiera con este enlace ve la dirección del cliente: envíalo solo a tu repartidor. Si creas otro, este deja de servir.</small>
+    </div>`;
+}
+
 function cardHtml(o) {
   const col = COLUMNS.find((c) => c.status === o.status);
   const late = o.status === 'pending' && isToday() && minutesAgo(o.createdAt) >= LATE_MIN;
@@ -180,6 +199,9 @@ function cardHtml(o) {
           <a href="${esc(waLink(o.phone))}" target="_blank" rel="noopener">WhatsApp ↗</a>
         </p>
         <p class="oc-where ${o.deliveryMode}">${o.deliveryMode === 'delivery' ? '🛵 Delivery' : '🛍️ Recoge'} · ${esc(o.location)}</p>
+        ${o.addressRef ? `<p class="oc-ref">Ref.: ${esc(o.addressRef)}</p>` : ''}
+        ${o.destLat != null ? `<p class="oc-maplink"><a href="https://www.google.com/maps/search/?api=1&query=${o.destLat},${o.destLng}" target="_blank" rel="noopener">📍 Ver en el mapa ↗</a>${
+          courierLive(o) ? ' <span class="oc-live">🛵 Repartidor compartiendo ubicación</span>' : ''}</p>` : ''}
       </div>
       <div class="oc-items">${itemsHtml(o)}</div>
       <footer class="oc-foot">
@@ -191,6 +213,7 @@ function cardHtml(o) {
           ${back ? `<button type="button" class="btn ghost small icon" data-move="${back}" title="Volver a “${STATUS_LABEL[back]}”" aria-label="Volver a ${STATUS_LABEL[back]}">↩</button>` : ''}
           ${!closed ? `<button type="button" class="btn danger ghost small" data-cancel>Cancelar</button>` : ''}
         </div>
+        ${o.deliveryMode === 'delivery' && !closed ? courierHtml(o) : ''}
       </footer>
     </article>`;
 }
@@ -306,6 +329,27 @@ export function initOrdersUi() {
     if (mv) {
       mv.disabled = true;
       return move(id, mv.dataset.move, from);
+    }
+    if (e.target.closest('[data-courier]')) {
+      try {
+        const r = await deps.api(`/orders/${id}/courier`, { method: 'POST' });
+        state.links.set(id, location.origin + r.path);
+        render();
+      } catch (err) {
+        if (err.message !== 'sesión') deps.toast(err.message, true);
+      }
+      return;
+    }
+    if (e.target.closest('[data-copy]')) {
+      const input = card.querySelector('.oc-link input');
+      try {
+        await navigator.clipboard.writeText(input.value);
+      } catch {
+        input.select();
+        document.execCommand?.('copy');
+      }
+      deps.toast('Enlace copiado. Pásaselo a tu repartidor.');
+      return;
     }
     if (e.target.closest('[data-cancel]')) {
       const o = state.data.orders.find((x) => x.id === id);

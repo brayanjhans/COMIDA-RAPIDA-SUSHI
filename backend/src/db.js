@@ -28,16 +28,20 @@ export async function saveOrder(order) {
 
     const [result] = await conn.execute(
       `INSERT INTO orders
-         (order_kind, customer_id, customer_name, customer_phone, delivery_mode, location, tip_pct,
-          subtotal, delivery_fee, tip_amount, total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (order_kind, customer_id, track_hash, customer_name, customer_phone, delivery_mode, location,
+          address_ref, dest_lat, dest_lng, tip_pct, subtotal, delivery_fee, tip_amount, total)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         order.kind || 'nikkei',
         order.customerId || null,
+        order.trackHash || null,
         order.name,
         order.phone,
         order.deliveryMode,
         order.location,
+        order.addressRef || null,
+        order.lat ?? null,
+        order.lng ?? null,
         order.tipPct,
         order.subtotal,
         order.deliveryFee,
