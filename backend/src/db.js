@@ -6,6 +6,7 @@ export const pool = mysql.createPool({
   port: config.db.port,
   user: config.db.user,
   password: config.db.password,
+  ssl: config.db.ssl,
   database: config.db.name,
   waitForConnections: true,
   connectionLimit: 10,
