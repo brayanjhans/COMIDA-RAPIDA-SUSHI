@@ -537,31 +537,51 @@ function onClick(e) {
   const owner = OWNER[act];
   const before = localStorage.getItem('pp_pedido');
   const card = b.closest('.cc'); // la tarjeta sigue siendo la misma después de repintar
-  const added = () => delta > 0 && localStorage.getItem('pp_pedido') !== before && flyFrom(card);
+  const name = card?.querySelector('h4')?.textContent?.trim() || 'Listo';
+  const added = () => delta > 0 && localStorage.getItem('pp_pedido') !== before && (flyFrom(card), true);
   if (owner === ctx.page) {
+    const depth = ctx.undoDepth?.() ?? 0;
     ctx.act(act, id, delta);
     render();
-    added();
+    // "Se agregó X · Deshacer" (usa el deshacer de la escena, solo si la acción quedó en su historial)
+    if (added() && ctx.undo && (ctx.undoDepth?.() ?? 0) > depth) {
+      pedido.undoToast(`Se agregó ${name}.`, () => {
+        ctx.undo();
+        render();
+      });
+    }
     return;
   }
   // Cosas sueltas de la otra escena: se suman directo a tu pedido
   if (act === 'extra') {
     const it = menuNow()?.categories.flatMap((x) => x.items).find((x) => x.id === id);
     if (!it) return;
-    const q = (pedido.looseOf('bufe', 'extra')[id] || 0) + delta;
+    const prev = pedido.looseOf('bufe', 'extra')[id] || 0;
+    const q = prev + delta;
     pedido.setLoose('bufe', 'extra', id, Math.max(0, Math.min(20, q)), it.name, it.price);
     render();
-    added();
+    if (added()) {
+      pedido.undoToast(`Se agregó ${it.name}.`, () => {
+        pedido.changeLoose({ src: 'bufe', kind: 'extra', id, name: it.name, price: it.price }, prev);
+        render();
+      });
+    }
     return;
   }
   if (act === 'drink' || act === 'nside') {
     const kind = act === 'drink' ? 'drink' : 'side';
     const it = (act === 'drink' ? DRINKS : SIDES).find((x) => x.id === id);
     if (!it) return;
-    const q = (pedido.looseOf('nikkei', kind)[id] || 0) + delta;
+    const prev = pedido.looseOf('nikkei', kind)[id] || 0;
+    const q = prev + delta;
     pedido.setLoose('nikkei', kind, id, Math.max(0, Math.min(20, q)), it.name, it.price);
     render();
-    added();
+    if (added()) {
+      pedido.undoToast(`Se agregó ${it.name}.`, () => {
+        pedido.changeLoose({ src: 'nikkei', kind, id, name: it.name, price: it.price }, prev);
+        render();
+      });
+    }
     return;
   }
   // Va en un plato o bowl de la otra escena: allá se agrega solo

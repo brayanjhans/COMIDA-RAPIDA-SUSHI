@@ -3,6 +3,8 @@ import { authHeaders, initCuenta, onUserChange } from './cuenta.js';
 import { initCheckout } from './checkout.js';
 import { initSeguimiento } from './seguimiento.js';
 import { initTienda } from './tienda.js';
+import { initOpiniones } from './opiniones.js';
+import { initPwa } from './pwa.js';
 import { enteredBefore, markEntered } from './navegacion.js';
 import { BOTTLES, DRINKS, INGREDIENTS, SHEETS, SIDES, SIGNATURE_BOWLS } from './nikkeiCatalog.js';
 import * as pedido from './pedido.js';
@@ -1484,6 +1486,8 @@ import * as deco from './decoracion.js';
       side: (id) => state.sideId === id,
       drink: (id) => state.drinks[id] || 0,
     },
+    undoDepth: () => history.length,
+    undo: () => performUndo(),
     act: (act, id, delta) => {
       if (act === 'add') quickAddIngredient(id);
       else if (act === 'sauce') quickAddSauce(id);
@@ -1887,6 +1891,8 @@ import * as deco from './decoracion.js';
   initCuenta({ apiBase: API });
   initSeguimiento({ apiBase: API, authHeaders, toast: showToast });
   initTienda({ apiBase: API });
+  initOpiniones({ apiBase: API }); // ★ promedio y opiniones elegidas por el dueño
+  initPwa(); // app instalable
 
   // ---------- Tu pedido: varios bowls y platos del Bufé en una sola lista ----------
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

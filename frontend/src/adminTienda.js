@@ -72,6 +72,23 @@ function initReports() {
     }),
   );
   $('#rp-csv').addEventListener('click', downloadCsv);
+  // Opiniones: el dueño elige cuáles se ven en la tienda (con nombre corto, ej. "Rosa Q.")
+  $('#rp-body').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pub]');
+    if (!b) return;
+    const v = report?.reviews.find((x) => x.number === b.dataset.pub);
+    if (!v) return;
+    b.disabled = true;
+    try {
+      await ctx.api(`/store/reviews/${encodeURIComponent(v.number)}`, { method: 'PUT', body: { public: !v.public } });
+      v.public = !v.public;
+      ctx.toast(v.public ? 'Listo: esta opinión ya se ve en la tienda.' : 'Opinión quitada de la tienda.');
+      paintReports();
+    } catch (err) {
+      b.disabled = false;
+      if (err.message !== 'sesión') ctx.toast(err.message, true);
+    }
+  });
 }
 
 async function loadReports() {
@@ -220,7 +237,11 @@ function paintReports() {
             ? `<ul class="rp-reviews">${r.reviews
                 .map(
                   (v) => `<li><span class="stars" aria-label="${v.rating} de 5 estrellas">${'★'.repeat(v.rating)}<i>${'★'.repeat(5 - v.rating)}</i></span>
-                  <p>${v.comment ? esc(v.comment) : '<em>Sin comentario</em>'}</p><small>${esc(v.name)} · #${esc(v.number)}</small></li>`,
+                  <p>${v.comment ? esc(v.comment) : '<em>Sin comentario</em>'}</p><small>${esc(v.name)} · #${esc(v.number)}</small>${
+                    v.comment
+                      ? `<button type="button" class="btn ghost small rp-pub${v.public ? ' on' : ''}" data-pub="${esc(v.number)}" aria-pressed="${v.public}">${v.public ? '✓ Se ve en la tienda' : 'Mostrar en la tienda'}</button>`
+                      : ''
+                  }</li>`,
                 )
                 .join('')}</ul>`
             : '<p class="rp-none">Todavía no hay calificaciones en estas fechas.</p>'

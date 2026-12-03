@@ -55,6 +55,7 @@ try {
     ['orders', 'scheduled_for', 'DATETIME NULL AFTER location'],
     ['orders', 'cart_json', 'MEDIUMTEXT NULL AFTER total'],
     ['customers', 'points', 'INT NOT NULL DEFAULT 0 AFTER lng'],
+    ['orders', 'review_public', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER points_awarded'],
     ['orders', 'points_used', 'INT NOT NULL DEFAULT 0 AFTER discount'],
     ['orders', 'points_value', 'DECIMAL(10, 2) NOT NULL DEFAULT 0 AFTER points_used'],
     ['orders', 'points_earned', 'INT NOT NULL DEFAULT 0 AFTER points_value'],

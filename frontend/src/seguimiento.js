@@ -338,14 +338,13 @@ function onStatusChange(o) {
   notify(`Tu pedido #${o.number}: ${statusLabel(o.status, o.deliveryMode)}`);
   // Aviso del sistema si el cliente está en otra pestaña o con el celular bloqueado
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    const title = `Poke Pal · Pedido #${o.number}`;
+    const opts = { body: headline(o).title, icon: '/icons/icon-192.png', badge: '/icons/favicon-48.png', tag: `pp-${o.number}` };
     try {
-      new Notification(`Poke Pal · Pedido #${o.number}`, {
-        body: headline(o).title,
-        icon: '/img/mapa/moto.webp',
-        tag: `pp-${o.number}`,
-      });
+      new Notification(title, opts);
     } catch {
-      /* algunos celulares solo permiten avisos desde un service worker */
+      // En Android (y en la app instalada) los avisos salen desde el service worker
+      navigator.serviceWorker?.ready.then((reg) => reg.showNotification(title, opts)).catch(() => {});
     }
   }
   navigator.vibrate?.(180);

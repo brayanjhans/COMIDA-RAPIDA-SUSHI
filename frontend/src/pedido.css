@@ -283,3 +283,13 @@
 /* Algo del pedido se acabó mientras se armaba */
 .pd-short { display: block; margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: #ffe2dc; color: #b23a2e !important; font-style: normal; font-weight: 700; font-size: 12.5px; }
 .pd-loose li.short { background: #fff4f2; }
+
+/* "Se agregó X · Deshacer" */
+#pd-snack { position: fixed; left: 50%; bottom: 96px; z-index: 340; display: flex; align-items: center; gap: 14px; max-width: min(92vw, 460px); padding: 10px 10px 10px 16px; border-radius: 14px; background: #0f3b3e; color: #fff8f0; font: 600 15px/1.3 'Fredoka', system-ui, sans-serif; box-shadow: 0 10px 28px rgba(8, 30, 32, 0.35); translate: -50% 12px; opacity: 0; transition: opacity 0.16s ease, translate 0.16s ease; }
+#pd-snack.show { opacity: 1; translate: -50% 0; }
+#pd-snack[hidden] { display: none; }
+#pd-snack .ps-msg { flex: 1; }
+#pd-snack .ps-undo { border: 0; border-radius: 999px; padding: 8px 14px; background: #ffd27a; color: #0f3b3e; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+#pd-snack .ps-undo:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+body:has(#pedido-mbar:not([hidden])) #pd-snack { bottom: 150px; }
+@media (prefers-reduced-motion: reduce) { #pd-snack { transition: none; } }

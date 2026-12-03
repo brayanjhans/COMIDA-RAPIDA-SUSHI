@@ -16,6 +16,7 @@ import {
   normalizeStockReset,
   resetDayAfterSave,
   scheduleSlots,
+  shortName,
   stockResetDue,
   storeStatus,
 } from './storeRules.js';
@@ -139,6 +140,23 @@ export async function applyCoupon(order, code) {
 // Público: /api/store
 // ------------------------------------------------------------
 export const storeRouter = express.Router();
+
+// Opiniones para la tienda: el promedio de todas y las que el dueño eligió mostrar
+storeRouter.get('/reviews', wrap(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=30');
+  const [[agg]] = await pool.query(
+    "SELECT AVG(rating) AS avg, COUNT(*) AS n FROM orders WHERE rating IS NOT NULL AND status <> 'cancelled' AND rated_at > NOW() - INTERVAL 365 DAY",
+  );
+  const [rows] = await pool.query(
+    `SELECT customer_name AS name, rating, rating_comment AS comment, rated_at AS at, order_kind AS kind
+       FROM orders WHERE review_public = 1 AND rating IS NOT NULL ORDER BY rated_at DESC LIMIT 12`,
+  );
+  res.json({
+    rating: agg.n ? Math.round(Number(agg.avg) * 10) / 10 : null,
+    count: Number(agg.n || 0),
+    items: rows.map((r) => ({ name: shortName(r.name), stars: r.rating, comment: r.comment, at: r.at, kind: r.kind })),
+  });
+}));
 
 storeRouter.get('/', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-cache');
@@ -351,7 +369,7 @@ storeAdminRouter.get('/reports', wrap(async (req, res) => {
     range,
   );
   const [reviews] = await pool.execute(
-    `SELECT order_number AS number, customer_name AS name, rating, rating_comment AS comment, rated_at AS at
+    `SELECT order_number AS number, customer_name AS name, rating, rating_comment AS comment, rated_at AS at, review_public AS public
        FROM orders WHERE rating IS NOT NULL AND created_at >= ? AND created_at < ? ORDER BY rated_at DESC LIMIT 20`,
     range,
   );
@@ -415,8 +433,19 @@ storeAdminRouter.get('/reports', wrap(async (req, res) => {
     byHour: byHour.map((r) => ({ hour: n(r.hour), orders: n(r.orders) })),
     byPayment: byPayment.map((r) => ({ method: r.method, label: PAYMENT_METHODS[r.method] || r.method, orders: n(r.orders), sales: n(r.sales) })),
     top: top.map((r) => ({ name: r.name, qty: n(r.qty), sales: n(r.sales) })),
-    reviews,
+    reviews: reviews.map((v) => ({ ...v, public: Boolean(v.public) })),
   });
+}));
+
+// El dueño elige qué opiniones se ven en la tienda (solo las que tienen comentario)
+storeAdminRouter.put('/reviews/:number', wrap(async (req, res) => {
+  const show = Boolean(req.body?.public);
+  const [r] = await pool.execute(
+    "UPDATE orders SET review_public = ?, updated_at = updated_at WHERE order_number = ? AND rating IS NOT NULL AND rating_comment IS NOT NULL AND rating_comment <> ''",
+    [show ? 1 : 0, String(req.params.number)],
+  );
+  if (!r.affectedRows) throw bad('Esa opinión no existe o no tiene comentario.', 404);
+  res.json({ ok: true, public: show });
 }));
 
 // ------------------------------------------------------------

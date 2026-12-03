@@ -19,6 +19,8 @@ import { authHeaders, initCuenta, onUserChange } from './cuenta.js';
 import { initCheckout } from './checkout.js';
 import { initSeguimiento } from './seguimiento.js';
 import { initTienda } from './tienda.js';
+import { initOpiniones } from './opiniones.js';
+import { initPwa } from './pwa.js';
 import { enteredBefore, markEntered } from './navegacion.js';
 import * as pedido from './pedido.js';
 import * as carta from './carta.js';
@@ -1680,6 +1682,8 @@ carta.initCarta({
     extra: (id) => state.extras[id] || 0,
     left: (item) => leftNow(item),
   },
+  undoDepth: () => history.length,
+  undo: () => performUndo(),
   act: (act, id, delta) => {
     if (act === 'combo') applyCombo(id);
     else if (act === 'serve') quickServe(id);
@@ -1902,6 +1906,8 @@ onUserChange((u, reason) => {
 initCuenta({ apiBase: API });
 initSeguimiento({ apiBase: API, authHeaders, toast: showToast });
 initTienda({ apiBase: API });
+initOpiniones({ apiBase: API }); // ★ promedio y opiniones elegidas por el dueño
+initPwa(); // app instalable
 pedido.initPedido({
   page: 'bufe',
   toast: showToast,

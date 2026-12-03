@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS orders (
   points_value   DECIMAL(10, 2) NOT NULL DEFAULT 0,
   points_earned  INT NOT NULL DEFAULT 0,
   points_awarded TINYINT(1) NOT NULL DEFAULT 0,
+  review_public  TINYINT(1) NOT NULL DEFAULT 0, -- el dueño la muestra en la tienda
   status         ENUM('pending', 'preparing', 'ready', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
   -- hash del código con el que el cliente (aunque no tenga cuenta) sigue su pedido
   track_hash     CHAR(64)     NULL,

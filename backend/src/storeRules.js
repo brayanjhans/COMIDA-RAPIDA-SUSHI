@@ -211,3 +211,14 @@ export function stockResetDue(settings, now = new Date()) {
 export function resetDayAfterSave(value, now = new Date()) {
   return value.on && limaClock(now).minutes >= toMin(value.time) ? limaDate(now) : null;
 }
+
+// ------------------------------------------------------------
+// Opiniones en la tienda
+// ------------------------------------------------------------
+/** "Rosa Quispe Huamán" → "Rosa Q." (en la tienda no se muestra el nombre completo). */
+export function shortName(full) {
+  const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'Cliente';
+  const first = parts[0].charAt(0).toUpperCase() + parts[0].slice(1).toLowerCase();
+  return parts[1] ? `${first} ${parts[1].charAt(0).toUpperCase()}.` : first;
+}

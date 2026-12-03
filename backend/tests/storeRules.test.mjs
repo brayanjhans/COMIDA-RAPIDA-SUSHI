@@ -74,3 +74,11 @@ test('Programar: valida la hora elegida y la guarda en hora de Lima', () => {
   assert.equal(checkSchedule({ hours: H }, '12:30', now).ok, false);
   assert.equal(checkSchedule({ hours: H }, '25:00', now).ok, false);
 });
+
+// ---------------- Opiniones en la tienda ----------------
+import { shortName } from '../src/storeRules.js';
+test('Opiniones: en la tienda solo el nombre y la inicial del apellido', () => {
+  assert.equal(shortName('rosa quispe huamán'), 'Rosa Q.');
+  assert.equal(shortName('  Brayan  '), 'Brayan');
+  assert.equal(shortName(''), 'Cliente');
+});

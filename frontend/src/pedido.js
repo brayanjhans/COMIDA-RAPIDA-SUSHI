@@ -283,6 +283,45 @@ export function takeDish(dishUid, { edit = false } = {}) {
 }
 
 // ------------------------------------------------------------
+// "Se agregó X · Deshacer": aviso corto con un botón para volver atrás (5 s)
+// ------------------------------------------------------------
+let snack = null;
+let snackTimer = 0;
+let snackUndo = null;
+export function undoToast(msg, undo) {
+  if (!snack) {
+    snack = document.createElement('div');
+    snack.id = 'pd-snack';
+    snack.setAttribute('role', 'status');
+    snack.innerHTML = '<span class="ps-msg"></span><button type="button" class="ps-undo">Deshacer</button>';
+    snack.querySelector('.ps-undo').addEventListener('click', () => {
+      const fn = snackUndo;
+      hideSnack();
+      fn?.();
+    });
+    document.body.appendChild(snack);
+  }
+  snackUndo = undo;
+  snack.querySelector('.ps-msg').textContent = msg;
+  snack.hidden = false;
+  requestAnimationFrame(() => snack.classList.add('show'));
+  clearTimeout(snackTimer);
+  snackTimer = setTimeout(hideSnack, 5000);
+}
+function hideSnack() {
+  clearTimeout(snackTimer);
+  snackUndo = null;
+  if (!snack) return;
+  snack.classList.remove('show');
+  setTimeout(() => !snack.classList.contains('show') && (snack.hidden = true), 200);
+}
+/** Pone una cosa suelta en una cantidad (y avisa a la escena si es suya). */
+export function changeLoose(v, qty) {
+  setLoose(v.src, v.kind, v.id, qty, v.name, v.price);
+  if (v.src === page) adapter?.onLooseChange?.(looseOf(page));
+}
+
+// ------------------------------------------------------------
 // Aviso con botones (ej. "Tu plato está lleno")
 // ------------------------------------------------------------
 export function ask(html, actions) {
@@ -677,16 +716,33 @@ function onPanelClick(e) {
     return;
   }
   if (b.dataset.del) {
-    const d = dishes().find((x) => x.uid === Number(b.dataset.del));
-    takeDish(Number(b.dataset.del));
+    const uidDel = Number(b.dataset.del);
+    const at = data.dishes.findIndex((x) => x.uid === uidDel);
+    const d = dishes().find((x) => x.uid === uidDel);
+    const gone = takeDish(uidDel);
     adapter?.onListChange?.();
-    toast(`${d?.title || 'Plato'} quitado del pedido.`);
+    // Un toque de más no cuesta el plato entero: se puede recuperar
+    if (gone)
+      undoToast(`${d?.title || 'Plato'} quitado del pedido.`, () => {
+        data.dishes.splice(Math.min(at, data.dishes.length), 0, gone);
+        write();
+        adapter?.onListChange?.();
+        toast(`${d?.title || 'Plato'} volvió a tu pedido.`);
+      });
     return;
   }
   if (b.dataset.drop) {
-    data.drafts[b.dataset.drop] = null;
-    delete data.notes[b.dataset.drop];
+    const p = b.dataset.drop;
+    const draft = data.drafts[p];
+    const note = data.notes[p];
+    data.drafts[p] = null;
+    delete data.notes[p];
     write();
+    undoToast('Plato sin terminar quitado.', () => {
+      data.drafts[p] = draft;
+      if (note) data.notes[p] = note;
+      write();
+    });
     return;
   }
   if (b.dataset.edit) {
@@ -716,6 +772,7 @@ function onPanelClick(e) {
     const q = Math.max(0, Math.min(20, v.qty + Number(b.dataset.q)));
     setLoose(v.src, v.kind, v.id, q, v.name, v.price);
     if (v.src === page) adapter?.onLooseChange?.(looseOf(page));
+    if (q === 0) undoToast(`${v.name} quitado.`, () => changeLoose(v, v.qty));
     return;
   }
   if (b.dataset.more) {

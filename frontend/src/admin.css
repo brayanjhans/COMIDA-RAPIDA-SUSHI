@@ -728,3 +728,5 @@ li.out .sa-left { color: var(--coral-d); font-weight: 700; }
 .cb-day span { display: inline-block; min-width: 3.2rem; padding: 0.35rem 0.6rem; border: 1.5px solid var(--line); border-radius: 999px; background: #fff; text-align: center; font-size: 0.9rem; font-weight: 600; }
 .cb-day input:checked + span { border-color: var(--teal); background: var(--teal-l); color: var(--teal-d); }
 .cb-day input:focus-visible + span { outline: 3px solid var(--teal); outline-offset: 2px; }
+.rp-pub { margin-top: 0.35rem; }
+.rp-pub.on { background: var(--teal-l); border-color: var(--teal); color: var(--teal-d); }
